@@ -9,12 +9,20 @@ Born 2026-12-21 from a Temu hand torch that started shaking/flickering,
 with two screws removed and a shell that still wouldn't open.
 
 ## Features
-- **v2 image intelligence** — on-device CLIP zero-shot identification
-  (Xenova/clip-vit-base-patch32, q8/WASM, ~154 MB one-time download with
-  explicit consent, cached; photo never uploaded by FixAm): 26 device
-  labels + 14 attribute labels, top guesses as tappable chips with
-  confidence, auto-fill category/device, up to 4 angles merged,
-  dominant colours + photo-quality tips ("What FixAm sees")
+- **v3 instant-first** (owner feedback 2026-12-21: nobody waits on a
+  model download for a tutorial) — guides NEVER wait for AI: category +
+  symptom one tap (or "Find guides now") opens ranked guides instantly,
+  photo optional. **Smart ID** runs in the background on photo:
+  MobileNetV2 (onnx-community/mobilenet_v2_1.0_224-ONNX, q8/WASM,
+  3.5 MB model, ~6 MB compressed transfer incl. runtime, verified
+  2026-12-21, cached after; cancel button + opt-out, paused on Data
+  Saver/2G), ImageNet labels mapped to FixAm categories, guesses as
+  tappable chips, auto-fill, up to 4 angles merged, dominant colours
+  + photo-quality tips ("What FixAm sees")
+- **Deep identify (optional)** — on-device CLIP zero-shot
+  (Xenova/clip-vit-base-patch32, q8/WASM, ~154 MB one-time, explicit
+  consent, never default, never blocking): 26 device + 14 attribute
+  labels. Photo never uploaded by FixAm either way
 - **Reverse image search launchers** — Google Lens / Bing Visual /
   Yandex / TinEye: copy-or-download prepared photo + open engine to
   paste/upload (user's explicit tap; FixAm never hosts the photo), or
@@ -41,13 +49,16 @@ with two screws removed and a shell that still wouldn't open.
 - PWA, custom SVG icons, zero emoji UI, hub footer
 
 ## Tests
-- `node test-unit.js` — 76/76 (query builder, OCR, vision labels/merge,
-  reverse launchers, similar-product, colours, checklists, pack)
-- `node test-browser.js` — 44/44 (upload + multi-angle, mocked CLIP
-  identify/chips/autofill, reverse launchers, similar links, demo,
-  iFixit render via intercepted fixture, companion, no-emoji, 360px).
-  Real CLIP download not provable from sandbox (CDN unreachable there);
-  model/dtype/size verified against Hugging Face file tree 2026-12-21
+- `node test-unit.js` — 84/84 (query builder, OCR, quick/deep model
+  sizes, ImageNet mapping, auto-id rules, vision merge, reverse
+  launchers, similar-product, colours, checklists, pack)
+- `node test-browser.js` — 55/55 (Smart ID auto-runs on photo mocked,
+  one-tap symptom guides instant, deep consent 154 MB optional,
+  cancel/opt-out, reverse launchers, similar links, demo, iFixit
+  render via intercepted fixture, companion, no-emoji, 360px).
+  Real model downloads not provable from sandbox (CDN unreachable
+  there); model/dtype/sizes verified against Hugging Face + jsDelivr
+  compressed transfer 2026-12-21
 
 ## Publish (owner steps)
 1. Create empty public repo **`fixam`** on GitHub (no README).

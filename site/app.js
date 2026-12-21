@@ -11,7 +11,9 @@
   var state = { category: "torch", symptom: "", photo: null, rotation: 0,
                 squareCrop: false, lastInput: null, reverseLog: false,
                 photos: [], photoIndex: 0, vision: null, visionAttrs: [],
-                selectedAttrs: [], colours: [], ocrModel: "" };
+                selectedAttrs: [], colours: [], ocrModel: "",
+                visionSource: "", manualCategory: false, manualDevice: false,
+                identifyToken: 0, quickRunning: false };
   var checks = {};   // checklist state, persisted
   try { checks = JSON.parse(localStorage.getItem("fixam-checks") || "{}"); } catch (e) {}
 
@@ -51,13 +53,19 @@
     }).join("");
     document.querySelectorAll("[data-cat]").forEach(function (b) {
       b.addEventListener("click", function () {
-        state.category = b.dataset.cat; renderPickers(); renderCompanion();
+        state.category = b.dataset.cat; state.manualCategory = true;
+        renderPickers(); renderCompanion();
+        if (state.symptom && (state.photo || $("deviceInput").value.trim()))
+          findGuides(currentInput());
       });
     });
     document.querySelectorAll("[data-sym]").forEach(function (b) {
       b.addEventListener("click", function () {
         state.symptom = state.symptom === b.dataset.sym ? "" : b.dataset.sym;
         renderPickers();
+        /* One tap = guides instantly. No model, no waiting. */
+        if (state.symptom && (state.photo || $("deviceInput").value.trim() ||
+            state.manualCategory)) findGuides(currentInput());
       });
     });
   }
@@ -121,10 +129,12 @@
       state.photoIndex = state.photos.length - 1;
       state.photo = img; state.rotation = 0; state.squareCrop = false;
       state.vision = null; state.visionAttrs = []; state.selectedAttrs = [];
+      state.visionSource = "";
       $("cropBtn").setAttribute("aria-pressed", "false");
       drawPhoto(); renderThumbs(); renderSees(); renderReverse();
-      toast(isAngle ? "Angle " + state.photos.length + " added. Identify merges all angles."
-                    : "Photo added. Identify with AI, read the label, or describe it below.");
+      toast(isAngle ? "Angle " + state.photos.length + " added. Guides below are instant; Smart ID merges angles in the background."
+                    : "Photo added. Tap a symptom for instant guides — Smart ID runs in the background.");
+      maybeAutoSmartId();
     };
     img.onerror = function () { toast("That file didn't load as a photo. Try another."); };
     img.src = url;
@@ -142,7 +152,9 @@
   });
   $("photoClear").addEventListener("click", function () {
     state.photo = null; state.photos = []; state.photoIndex = 0;
+    state.identifyToken++; state.quickRunning = false;
     state.vision = null; state.visionAttrs = []; state.selectedAttrs = [];
+    state.visionSource = "";
     state.colours = []; state.ocrModel = "";
     $("photoCanvas").hidden = true; $("photoEmpty").hidden = false;
     $("photoTools").hidden = true; $("ocrBox").hidden = true;
@@ -236,38 +248,44 @@
       width: img.naturalWidth, height: img.naturalHeight,
       brightness: meta.brightness, photoCount: state.photos.length
     }).map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("");
-    if (!state.vision) {
-      $("visionStatus").textContent = state.photos.length + " photo" +
-        (state.photos.length > 1 ? "s" : "") + " ready — tap Identify with AI.";
+    if (!state.vision && !state.quickRunning) {
+      $("visionStatus").textContent = "Guides below are instant — Smart ID is only a helper.";
       $("visionGuesses").innerHTML = ""; $("visionAttrs").innerHTML = "";
     }
   }
 
-  var classifierPromise = null;
-  function loadClassifier() {
-    if (window.__fixamMockClassifier) return Promise.resolve(window.__fixamMockClassifier);
-    if (classifierPromise) return classifierPromise;
-    classifierPromise = (async function () {
-      var tf = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2");
+  /* v3: Smart ID (tiny MobileNet, background) + Deep identify
+     (optional 154 MB CLIP). Guides NEVER wait for either. */
+  var classifierPromises = {};
+  function loadClassifier(kind, token) {
+    var mock = kind === "quick" ? window.__fixamMockQuickClassifier
+                                : window.__fixamMockClassifier;
+    if (mock) return Promise.resolve(mock);
+    if (classifierPromises[kind]) return classifierPromises[kind];
+    var model = kind === "quick" ? C.QUICK_MODEL : C.DEEP_MODEL;
+    classifierPromises[kind] = (async function () {
+      var tf = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.web.min.js");
       if (tf.env) tf.env.allowLocalModels = false;
       var seen = {};
-      return tf.pipeline(C.VISION_MODEL.task, C.VISION_MODEL.id, {
-        dtype: C.VISION_MODEL.dtype, device: C.VISION_MODEL.device,
+      return tf.pipeline(model.task, model.id, {
+        dtype: model.dtype, device: model.device,
         progress_callback: function (p) {
+          if (token !== state.identifyToken) return;
           if (p && p.file && p.total) seen[p.file] = { loaded: p.loaded || 0, total: p.total };
           var loaded = 0, total = 0;
           Object.keys(seen).forEach(function (k) { loaded += seen[k].loaded; total += seen[k].total; });
           if (total > 0) {
             var pct = Math.min(100, Math.round(loaded / total * 100));
             $("visionProgress").style.width = pct + "%";
-            $("visionStatus").textContent = "Downloading AI model… " + pct +
-              "% (one time, then cached)";
+            $("visionStatus").textContent = (kind === "quick" ?
+              "Smart ID downloading in background… " + pct + "% (~6 MB once, then cached). Guides below don't wait." :
+              "Deep model downloading… " + pct + "% (154 MB once, then cached). Guides below don't wait.");
           }
         }
       });
     })();
-    classifierPromise.catch(function () { classifierPromise = null; });
-    return classifierPromise;
+    classifierPromises[kind].catch(function () { classifierPromises[kind] = null; });
+    return classifierPromises[kind];
   }
   function photoDataUrl(entry) {
     var img = entry.img, cv = document.createElement("canvas");
@@ -277,17 +295,24 @@
     cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
     return cv.toDataURL("image/jpeg", 0.88);
   }
-  function applyGuess(g) {
+  function applyGuess(g, quiet) {
     if (!g) return;
-    if (g.category) { state.category = g.category; renderPickers(); renderCompanion(); }
-    if (g.device && !$("deviceInput").value.trim()) $("deviceInput").value = g.device;
-    else if (g.device) $("deviceInput").value = g.device;
-    toast("Using guess: " + g.label + ". Check it, then find guides.");
+    if (g.category && !state.manualCategory) state.category = g.category;
+    else if (g.category && !quiet) state.category = g.category;
+    renderPickers(); renderCompanion();
+    if (g.device && (!state.manualDevice || !quiet)) $("deviceInput").value = g.device;
+    if (!quiet) toast("Using guess: " + g.label + ". Check it, then find guides.");
+    /* If guides are already on screen, refresh them with the guess —
+       no scroll jump, the tutorial just gets sharper. */
+    if (!$("results").hidden && state.lastInput)
+      findGuides(currentInput(), { noScroll: true });
   }
   function renderVision() {
     var guesses = (state.vision || []).slice(0, 5);
     $("visionGuesses").innerHTML = guesses.length ?
-      '<p class="field-label">Best guesses — tap to use</p>' + guesses.map(function (g, i) {
+      '<p class="field-label">' +
+      (state.visionSource === "deep" ? "Deep identify guesses" : "Smart ID guesses") +
+      " — tap to use</p>" + guesses.map(function (g, i) {
         return '<button class="guess' + (i === 0 ? " top" : "") + '" data-guess="' + i + '">' +
           "<span>" + esc(g.label) + '</span><span class="bar"><i style="width:' +
           Math.max(2, Math.round(g.score * 100)) + '%"></i></span>' +
@@ -314,62 +339,143 @@
       });
     });
   }
-  async function runIdentify() {
-    if (!state.photos.length) return;
+  function smartOptedOut() {
+    try { return localStorage.getItem("fixam-smart-optout") === "1"; }
+    catch (e) { return false; }
+  }
+  function setSmartButtons(running, canRun) {
+    $("smartCancelBtn").hidden = !running;
+    $("smartRunBtn").hidden = !canRun;
+  }
+  async function runQuickIdentify() {
+    if (!state.photos.length || state.quickRunning) return;
+    try { localStorage.removeItem("fixam-smart-optout"); } catch (e) {}
+    var token = ++state.identifyToken;
+    state.quickRunning = true;
+    $("visionBox").hidden = false;
     $("visionConsent").hidden = true;
     $("visionProgressWrap").hidden = false;
     $("visionProgress").style.width = "4%";
-    $("visionStatus").textContent = "Loading AI model…";
+    setSmartButtons(true, false);
+    $("visionStatus").textContent =
+      "Smart ID in background (~6 MB once, then cached) — guides below are instant, don't wait for this.";
     try {
-      var classifier = await loadClassifier();
-      try { localStorage.setItem("fixam-vision-consent", "1"); } catch (e) {}
+      var classifier = await loadClassifier("quick", token);
+      var perPhoto = [];
+      for (var i = 0; i < state.photos.length; i++) {
+        if (token !== state.identifyToken) return;
+        perPhoto.push(await classifier(photoDataUrl(state.photos[i]), { top_k: 10 }));
+      }
+      if (token !== state.identifyToken) return;
+      state.vision = C.mapQuickResults(perPhoto);
+      state.visionSource = "quick";
+      $("visionProgress").style.width = "100%";
+      var top = state.vision[0];
+      $("visionStatus").textContent = top ?
+        "Smart ID top guess: " + top.label + " (" + Math.round(top.score * 100) +
+        "%). Guess, not certainty — tap the right one, or just use the guides." :
+        "Smart ID couldn't name it confidently. No wahala — category chips, label OCR and reverse search still work, guides are instant.";
+      renderVision();
+      if (top && top.score >= 0.25) applyGuess(top, true);
+    } catch (err) {
+      if (token !== state.identifyToken) return;
+      $("visionStatus").textContent =
+        "Smart ID couldn't load (network or weak phone). Guides, OCR and reverse search still work fully — nothing is blocked.";
+      setSmartButtons(false, true);
+    } finally {
+      if (token === state.identifyToken) {
+        state.quickRunning = false;
+        setSmartButtons(false, !state.vision);
+        setTimeout(function () { $("visionProgressWrap").hidden = true; }, 700);
+      }
+    }
+  }
+  function maybeAutoSmartId() {
+    if (!state.photos.length) return;
+    var conn = navigator.connection || null;
+    if (!C.shouldAutoIdentify(conn, smartOptedOut())) {
+      setSmartButtons(false, true);
+      $("visionStatus").textContent = smartOptedOut() ?
+        "Smart ID is off (you cancelled it). Guides are instant; tap Run Smart ID anytime." :
+        "Smart ID paused to save your data (slow connection / Data Saver). Guides are instant; tap Run Smart ID if you want it.";
+      return;
+    }
+    runQuickIdentify();
+  }
+  async function runDeepIdentify() {
+    if (!state.photos.length) return;
+    var token = ++state.identifyToken;
+    state.quickRunning = false;
+    $("visionConsent").hidden = true;
+    $("visionProgressWrap").hidden = false;
+    $("visionProgress").style.width = "4%";
+    setSmartButtons(false, false);
+    $("visionStatus").textContent = "Loading deep model (optional upgrade)… guides below don't wait.";
+    try {
+      var classifier = await loadClassifier("deep", token);
+      try { localStorage.setItem("fixam-deep-consent", "1"); } catch (e) {}
       var catPrompts = C.VISION_LABELS.map(function (l) { return l.prompt; });
       var attrPrompts = C.ATTRIBUTE_LABELS.map(function (l) { return l.prompt; });
       var perPhoto = [], perPhotoAttr = [];
       for (var i = 0; i < state.photos.length; i++) {
-        $("visionStatus").textContent = "Looking at photo " + (i + 1) + " of " +
-          state.photos.length + "…";
+        if (token !== state.identifyToken) return;
+        $("visionStatus").textContent = "Deep identify looking at photo " + (i + 1) +
+          " of " + state.photos.length + "…";
         var url = photoDataUrl(state.photos[i]);
         perPhoto.push(await classifier(url, catPrompts));
         perPhotoAttr.push(await classifier(url, attrPrompts));
       }
+      if (token !== state.identifyToken) return;
       state.vision = C.mergeVisionResults(perPhoto, "category");
       state.visionAttrs = C.mergeVisionResults(perPhotoAttr, "attribute");
+      state.visionSource = "deep";
       state.selectedAttrs = C.pickAttributes(state.visionAttrs, 2)
         .map(function (a) { return a.query; });
       $("visionProgress").style.width = "100%";
       var top = state.vision[0];
       $("visionStatus").textContent = top ?
-        "Top guess: " + top.label + " (" + Math.round(top.score * 100) +
-        "%). Guesses, not certainty — tap the right one." : "No clear guess.";
+        "Deep identify top guess: " + top.label + " (" + Math.round(top.score * 100) +
+        "%). Guesses, not certainty — tap the right one." : "No clear deep guess.";
       renderVision();
-      if (top && top.score >= 0.3) {
-        if (top.category) { state.category = top.category; renderPickers(); renderCompanion(); }
-        if (top.device && !$("deviceInput").value.trim()) $("deviceInput").value = top.device;
-      }
-      toast("Identification done on this phone. Now find guides.");
+      if (top && top.score >= 0.3) applyGuess(top, true);
     } catch (err) {
-      $("visionStatus").textContent = "AI model couldn't load or run (network, storage or weak phone). " +
-        "No wahala — OCR, reverse search and manual description still work fully.";
+      if (token !== state.identifyToken) return;
+      $("visionStatus").textContent = "Deep model couldn't load or run (network, storage or weak phone). " +
+        "No wahala — Smart ID, OCR, reverse search and guides still work fully.";
     } finally {
-      setTimeout(function () { $("visionProgressWrap").hidden = true; }, 700);
+      if (token === state.identifyToken)
+        setTimeout(function () { $("visionProgressWrap").hidden = true; }, 700);
     }
   }
-  $("identifyBtn").addEventListener("click", function () {
+  $("smartBtn").addEventListener("click", runQuickIdentify);
+  $("smartRunBtn").addEventListener("click", runQuickIdentify);
+  $("smartCancelBtn").addEventListener("click", function () {
+    state.identifyToken++;
+    state.quickRunning = false;
+    try { localStorage.setItem("fixam-smart-optout", "1"); } catch (e) {}
+    $("visionProgressWrap").hidden = true;
+    setSmartButtons(false, true);
+    $("visionStatus").textContent =
+      "Smart ID cancelled — it won't auto-run again. Guides are instant; tap Run Smart ID if you change your mind.";
+  });
+  $("deepBtn").addEventListener("click", function () {
     if (!state.photos.length) return;
     $("visionBox").hidden = false;
     var consented = false;
-    try { consented = localStorage.getItem("fixam-vision-consent") === "1"; } catch (e) {}
-    if (consented || window.__fixamMockClassifier) { runIdentify(); return; }
-    $("visionConsentText").textContent = C.VISION_MODEL.note +
-      " Model: CLIP ViT-B/32 (q8, WASM). Declining changes nothing else in FixAm.";
+    try { consented = localStorage.getItem("fixam-deep-consent") === "1"; } catch (e) {}
+    if (consented) { runDeepIdentify(); return; }
+    $("visionConsentText").textContent = C.DEEP_MODEL.note +
+      " Model: CLIP ViT-B/32 (q8, WASM). This is optional — Smart ID and guides already work without it.";
     $("visionConsent").hidden = false;
     $("visionBox").scrollIntoView({ behavior: "smooth", block: "center" });
   });
-  $("visionYes").addEventListener("click", runIdentify);
+  $("visionYes").addEventListener("click", runDeepIdentify);
   $("visionNo").addEventListener("click", function () {
     $("visionConsent").hidden = true;
-    $("visionStatus").textContent = "Skipped. Reverse search + description still get you Lens-level matching.";
+    $("visionStatus").textContent = "Deep identify skipped. Smart ID + reverse search + instant guides still get you there.";
+  });
+  $("guidesNowBtn").addEventListener("click", function () {
+    findGuides(currentInput());
   });
 
   /* ---------- reverse image search launchers ---------- */
@@ -523,12 +629,12 @@
     if (!opts.noScroll) $("results").scrollIntoView({ behavior: "smooth", block: "start" });
   }
   $("findBtn").addEventListener("click", function () {
-    var input = currentInput();
-    if (!input.device.trim() && !input.symptom && !input.details.trim()) {
-      toast("Tell me the device or pick a symptom first — even “torch, flickering” works.");
-      return;
-    }
-    findGuides(input);
+    /* Instant, always. Category chip alone is enough to rank guides;
+       photo/symptom/device only sharpen them. Never blocked by AI. */
+    findGuides(currentInput());
+  });
+  $("deviceInput").addEventListener("input", function () {
+    state.manualDevice = true;
   });
 
   /* ---------- demo ---------- */
@@ -536,6 +642,7 @@
     $("deviceInput").value = C.DEMO.device;
     $("detailsInput").value = C.DEMO.details;
     state.category = C.DEMO.category; state.symptom = C.DEMO.symptom;
+    state.manualCategory = true; state.manualDevice = true;
     renderPickers(); showTab("find");
     findGuides(currentInput());
     toast(C.DEMO.label);
@@ -746,6 +853,9 @@
     navigator.serviceWorker.register("sw.js").catch(function () {});
   }
   window.__fixam = { state: state, findGuides: findGuides, currentInput: currentInput,
-                     runIdentify: runIdentify, renderReverse: renderReverse,
+                     runQuickIdentify: runQuickIdentify,
+                     runDeepIdentify: runDeepIdentify,
+                     maybeAutoSmartId: maybeAutoSmartId,
+                     renderReverse: renderReverse,
                      renderSees: renderSees };
 })();

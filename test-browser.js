@@ -56,8 +56,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("10 category chips", await page.$$eval("[data-cat]", els => els.length) === 10);
   ok("10 symptom chips", await page.$$eval("[data-sym]", els => els.length) === 10);
   ok("hub footer link", await page.$eval("footer .hub", a => a.href.includes("bangees-hub")));
+  ok("instant-first banner, no download", await page.$eval("body", el =>
+    /Guides are instant/.test(el.textContent) && /no download/.test(el.textContent)));
+  ok("deep identify optional labelled 154", await page.evaluate(() =>
+    /Deep identify/.test(document.body.textContent)));
   await page.screenshot({ path: path.join(__dirname, "test-screenshot-home.png") });
 
+  /* Smart ID mock set before upload: auto-run must fire on photo,
+     in background, with no tap and no consent wall. */
+  await page.evaluate(() => {
+    localStorage.removeItem("fixam-smart-optout");
+    window.__fixamMockQuickClassifier = async () => [
+      { label: "spotlight, spot", score: 0.62 },
+      { label: "cellular telephone, cellular phone, cellphone, cell, mobile phone", score: 0.11 },
+      { label: "remote control, remote", score: 0.04 },
+      { label: "tabby, tabby cat", score: 0.02 }
+    ];
+  });
   /* upload fixture photo */
   const upload = await page.$("#uploadInput");
   await upload.uploadFile(path.join(__dirname, "test-fixture-torch.png"));
@@ -73,7 +88,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("square crop", await page.evaluate(() => {
     const c = document.getElementById("photoCanvas"); return c.width === c.height; }));
 
-  /* ---- v2 image intelligence (mocked classifier) ---- */
+  /* ---- v3 instant-first + Smart ID auto-run (mocked) ---- */
+  await sleep(800);
+  ok("smart ID auto-ran on photo, no tap", await page.$$eval("#visionGuesses .guess", els => els.length) >= 3);
+  ok("smart ID top guess torch 62%", await page.$eval("#visionGuesses", el =>
+    /Torch/.test(el.textContent) && /62%/.test(el.textContent)));
+  ok("smart ID status says guides instant", await page.$eval("#visionBox", el =>
+    /Smart ID/.test(el.textContent)));
+  ok("auto-fill category torch from smart ID", await page.evaluate(() =>
+    window.__fixam.state.category === "torch" &&
+    window.__fixam.state.visionSource === "quick"));
+  /* one tap on symptom = guides instantly, model irrelevant */
+  await page.evaluate(() => {
+    document.querySelector('[data-sym="flicker"]').click();
+  });
+  await sleep(700);
+  ok("one-tap symptom opens guides instantly", await page.evaluate(() =>
+    !document.getElementById("results").hidden &&
+    document.querySelectorAll("#queryList .query").length >= 9));
   ok("what FixAm sees panel shows", await page.evaluate(() =>
     !document.getElementById("visionBox").hidden));
   ok("dominant colours rendered", await page.$$eval("#visionColours .swatch", els => els.length) >= 1);
@@ -93,6 +125,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await page.evaluate(() => {
     window.__opened = [];
     window.open = (u) => { window.__opened.push(u); return null; };
+    localStorage.removeItem("fixam-deep-consent");
+  });
+  /* Deep identify is OPTIONAL: consent wall with 154 MB, never auto */
+  await page.click("#deepBtn");
+  await sleep(400);
+  ok("deep consent shows 154 MB optional", await page.evaluate(() =>
+    !document.getElementById("visionConsent").hidden &&
+    /154 MB/.test(document.getElementById("visionConsentText").textContent) &&
+    /optional/i.test(document.getElementById("visionConsentText").textContent)));
+  await page.evaluate(() => {
     window.__fixamMockClassifier = async (url, labels) => labels.map(l => ({
       label: l,
       score: /flashlight torch/.test(l) ? 0.72 :
@@ -101,7 +143,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
              /smartphone/.test(l) ? 0.12 : 0.01
     })).sort((a, b) => b.score - a.score);
   });
-  await page.click("#identifyBtn");
+  await page.click("#visionYes");
   await sleep(900);
   ok("vision guesses rendered", await page.$$eval("#visionGuesses .guess", els => els.length) >= 3);
   ok("top guess torch with %", await page.$eval("#visionGuesses", el =>
@@ -207,6 +249,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   /* history tab */
   await page.click('[data-tab="history"]'); await sleep(400);
   ok("history item listed", await page.$$eval("#historyList .hist-item", els => els.length) === 1);
+
+  /* Smart ID cancel: hanging classifier, cancel opts out, guides fine */
+  await page.click('[data-tab="find"]'); await sleep(300);
+  await page.click("#photoClear"); await sleep(200);
+  await page.evaluate(() => {
+    window.__fixamMockQuickClassifier = () => new Promise(() => {});
+  });
+  const up2 = await page.$("#uploadInput");
+  await up2.uploadFile(path.join(__dirname, "test-fixture-torch.png"));
+  await sleep(700);
+  ok("cancel button visible while smart ID runs", await page.evaluate(() =>
+    !document.getElementById("smartCancelBtn").hidden));
+  await page.click("#smartCancelBtn"); await sleep(300);
+  ok("cancel opts out + guides instant copy", await page.evaluate(() =>
+    localStorage.getItem("fixam-smart-optout") === "1" &&
+    /cancelled/.test(document.getElementById("visionStatus").textContent) &&
+    !document.getElementById("smartRunBtn").hidden));
+  await page.click("#guidesNowBtn"); await sleep(700);
+  ok("guides still instant after cancel", await page.evaluate(() =>
+    !document.getElementById("results").hidden &&
+    document.querySelectorAll("#queryList .query").length >= 9));
+  await page.evaluate(() => localStorage.removeItem("fixam-smart-optout"));
 
   /* zero emoji UI scan */
   const emoji = await page.evaluate(() => {

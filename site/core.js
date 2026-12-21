@@ -229,19 +229,146 @@
     } catch (e) { return null; }
   }
 
-  /* ---------- v2 image intelligence (pure logic) ----------
-     On-device CLIP zero-shot guesses + reverse-image launchers +
-     similar-product searches. Honest limit: this is NOT Google Lens.
-     Lens matches against Google's web-scale image index; FixAm guesses
-     what the object is on-device, then hands your photo (only when you
-     tap) to the real Lens/Bing/Yandex/TinEye indexes. */
-  var VISION_MODEL = {
+  /* ---------- image intelligence (pure logic) ----------
+     v3 instant-first (owner feedback 2026-12-21: nobody should wait
+     on a model download to get a tutorial). Guides NEVER wait for AI.
+     Smart ID = tiny MobileNetV2 classifier running in the background
+     (model file 3.5 MB; ~6 MB compressed transfer incl. runtime,
+     verified 2026-12-21, cached after). Deep identify = optional
+     154 MB CLIP upgrade, only when the user taps it.
+     Honest limit: neither is Google Lens. Lens matches against
+     Google's web-scale image index; FixAm guesses what the object is
+     on-device, then hands your photo (only when you tap) to the real
+     Lens/Bing/Yandex/TinEye indexes. */
+  var QUICK_MODEL = {
+    id: "onnx-community/mobilenet_v2_1.0_224-ONNX",
+    task: "image-classification",
+    dtype: "q8", device: "wasm",
+    modelMB: 3.5, downloadMB: 6,
+    note: "Smart ID: ~6 MB one-time download (3.5 MB model + runtime), cached after. Runs in the background — guides never wait for it. Your photo is analysed on this phone and never uploaded by FixAm."
+  };
+  var DEEP_MODEL = {
     id: "Xenova/clip-vit-base-patch32",
     task: "zero-shot-image-classification",
     dtype: "q8", device: "wasm",
     downloadMB: 154,
-    note: "One-time ~154 MB download, cached in your browser after that. Wi-Fi recommended; weak phones may be slow. Your photo is analysed on this phone and never uploaded by FixAm."
+    note: "Optional deep identify: one-time ~154 MB download, cached in your browser after that. Wi-Fi recommended; weak phones may be slow. Guides work fully without it. Your photo is analysed on this phone and never uploaded by FixAm."
   };
+  var VISION_MODEL = DEEP_MODEL; /* back-compat alias */
+
+  /* Auto-run Smart ID in the background unless the user opted out,
+     Data Saver is on, or the connection reports 2G-class speed.
+     Guides show immediately either way. */
+  function shouldAutoIdentify(conn, optedOut) {
+    if (optedOut) return false;
+    if (conn) {
+      if (conn.saveData) return false;
+      var t = String(conn.effectiveType || "").toLowerCase();
+      if (t === "slow-2g" || t === "2g") return false;
+    }
+    return true;
+  }
+
+  /* ImageNet (1000-class) labels -> FixAm guesses. MobileNet has no
+     flashlight class; spotlight/table lamp/torch are its nearest
+     light classes, labelled as guesses in the UI. Unmapped labels
+     (animals, food, scenery) are dropped, never forced. */
+  var IMAGENET_MAP = [
+    { match: "spotlight", id: "torch", label: "Torch / spotlight light", category: "torch", device: "LED hand torch flashlight" },
+    { match: "table lamp", id: "torch", label: "Lamp / light", category: "torch", device: "LED lamp light" },
+    { match: "lampshade", id: "torch", label: "Lamp / light", category: "torch", device: "LED lamp light" },
+    { match: "torch", id: "torch", label: "Torch / light", category: "torch", device: "LED hand torch flashlight" },
+    { match: "cellular telephone", id: "phone", label: "Smartphone", category: "phone", device: "smartphone" },
+    { match: "dial telephone", id: "phone", label: "Telephone", category: "phone", device: "telephone" },
+    { match: "hand-held computer", id: "phone", label: "Phone / handheld", category: "phone", device: "smartphone" },
+    { match: "ipod", id: "earbuds", label: "Music player / earbuds", category: "earbuds", device: "wireless earbuds" },
+    { match: "laptop", id: "laptop", label: "Laptop", category: "laptop", device: "laptop" },
+    { match: "notebook, notebook computer", id: "laptop", label: "Laptop", category: "laptop", device: "laptop" },
+    { match: "desktop computer", id: "laptop", label: "Computer", category: "laptop", device: "desktop computer" },
+    { match: "monitor", id: "tv", label: "Monitor / TV screen", category: "appliance", device: "television TV monitor" },
+    { match: "television", id: "tv", label: "Television", category: "appliance", device: "television TV" },
+    { match: "screen, crt screen", id: "tv", label: "Screen / TV", category: "appliance", device: "television TV" },
+    { match: "remote control", id: "remote", label: "Remote control", category: "remote", device: "remote control" },
+    { match: "electric fan", id: "fan", label: "Electric fan", category: "fan", device: "electric fan" },
+    { match: "hand blower", id: "fan", label: "Hair dryer / blower", category: "appliance", device: "hair dryer" },
+    { match: "space heater", id: "heater", label: "Heater", category: "appliance", device: "electric heater" },
+    { match: "microwave", id: "microwave", label: "Microwave oven", category: "appliance", device: "microwave oven" },
+    { match: "refrigerator", id: "fridge", label: "Fridge / freezer", category: "appliance", device: "refrigerator fridge" },
+    { match: "washer, automatic washer", id: "washer", label: "Washing machine", category: "appliance", device: "washing machine" },
+    { match: "dishwasher", id: "dishwasher", label: "Dishwasher", category: "appliance", device: "dishwasher" },
+    { match: "vacuum", id: "vacuum", label: "Vacuum cleaner", category: "appliance", device: "vacuum cleaner" },
+    { match: "iron, smoothing iron", id: "iron", label: "Electric iron", category: "appliance", device: "electric iron" },
+    { match: "toaster", id: "toaster", label: "Toaster", category: "appliance", device: "toaster" },
+    { match: "stove", id: "stove", label: "Stove / cooker", category: "appliance", device: "stove cooker" },
+    { match: "coffeepot", id: "kettle", label: "Kettle / coffee maker", category: "appliance", device: "electric kettle" },
+    { match: "espresso maker", id: "kettle", label: "Coffee maker", category: "appliance", device: "coffee maker" },
+    { match: "loudspeaker", id: "speaker", label: "Speaker", category: "toy", device: "bluetooth speaker" },
+    { match: "microphone", id: "mic", label: "Microphone", category: "toy", device: "microphone" },
+    { match: "cassette player", id: "player", label: "Cassette / music player", category: "toy", device: "cassette player" },
+    { match: "tape player", id: "player", label: "Tape player", category: "toy", device: "tape player" },
+    { match: "cd player", id: "player", label: "CD player", category: "toy", device: "CD player" },
+    { match: "radio, wireless", id: "radio", label: "Radio", category: "toy", device: "radio" },
+    { match: "joystick", id: "controller", label: "Game controller", category: "toy", device: "game controller" },
+    { match: "digital watch", id: "watch", label: "Watch / smartwatch", category: "toy", device: "watch" },
+    { match: "stopwatch", id: "watch", label: "Watch / timer", category: "toy", device: "watch" },
+    { match: "wall clock", id: "clock", label: "Wall clock", category: "other", device: "wall clock" },
+    { match: "analog clock", id: "clock", label: "Clock", category: "other", device: "clock" },
+    { match: "reflex camera", id: "camera", label: "Camera", category: "toy", device: "camera" },
+    { match: "polaroid camera", id: "camera", label: "Camera", category: "toy", device: "camera" },
+    { match: "printer", id: "printer", label: "Printer", category: "laptop", device: "printer" },
+    { match: "photocopier", id: "printer", label: "Photocopier / printer", category: "appliance", device: "photocopier printer" },
+    { match: "projector", id: "projector", label: "Projector", category: "appliance", device: "projector" },
+    { match: "modem", id: "modem", label: "Modem / router", category: "toy", device: "modem router" },
+    { match: "computer keyboard", id: "keyboard", label: "Keyboard", category: "laptop", device: "computer keyboard" },
+    { match: "mouse, computer mouse", id: "mouse", label: "Computer mouse", category: "laptop", device: "computer mouse" },
+    { match: "typewriter keyboard", id: "keyboard", label: "Keyboard / typewriter", category: "other", device: "typewriter keyboard" },
+    { match: "sewing machine", id: "sewing", label: "Sewing machine", category: "appliance", device: "sewing machine" },
+    { match: "power drill", id: "tool", label: "Power drill / tool", category: "other", device: "power drill" },
+    { match: "chain saw", id: "tool", label: "Chainsaw / power tool", category: "other", device: "chainsaw" },
+    { match: "lawn mower", id: "tool", label: "Lawn mower", category: "other", device: "lawn mower" },
+    { match: "screwdriver", id: "tool", label: "Screwdriver / tool", category: "other", device: "screwdriver tool" },
+    { match: "mountain bike", id: "bicycle", label: "Bicycle", category: "other", device: "bicycle" },
+    { match: "bicycle-built-for-two", id: "bicycle", label: "Bicycle", category: "other", device: "bicycle" },
+    { match: "running shoe", id: "shoe", label: "Shoe / sneaker", category: "other", device: "shoe sneaker" },
+    { match: "backpack", id: "bag", label: "Bag / backpack", category: "other", device: "bag backpack" },
+    { match: "purse", id: "bag", label: "Bag / purse", category: "other", device: "bag purse" },
+    { match: "teddy", id: "toy", label: "Toy", category: "toy", device: "electronic toy" },
+    { match: "folding chair", id: "furniture", label: "Chair / furniture", category: "other", device: "chair furniture" },
+    { match: "rocking chair", id: "furniture", label: "Chair / furniture", category: "other", device: "chair furniture" },
+    { match: "barber chair", id: "furniture", label: "Chair / furniture", category: "other", device: "chair furniture" }
+  ];
+
+  function mapImageNetLabel(label) {
+    var norm = String(label || "").toLowerCase().trim();
+    if (!norm) return null;
+    for (var i = 0; i < IMAGENET_MAP.length; i++) {
+      if (norm === IMAGENET_MAP[i].match ||
+          norm.indexOf(IMAGENET_MAP[i].match + ",") === 0 ||
+          norm.indexOf(IMAGENET_MAP[i].match) >= 0) return IMAGENET_MAP[i];
+    }
+    return null;
+  }
+
+  /* Quick-classifier outputs (per photo: [{label, score}]) -> FixAm
+     guesses, averaged across angles like the deep path. */
+  function mapQuickResults(perPhoto) {
+    var agg = {}, n = Math.max(1, (perPhoto || []).length);
+    (perPhoto || []).forEach(function (results) {
+      (results || []).forEach(function (r) {
+        var meta = mapImageNetLabel(r.label);
+        if (!meta || typeof r.score !== "number") return;
+        if (!agg[meta.id]) agg[meta.id] = { meta: meta, total: 0, best: 0, raw: r.label };
+        agg[meta.id].total += r.score;
+        if (r.score > agg[meta.id].best) { agg[meta.id].best = r.score; agg[meta.id].raw = r.label; }
+      });
+    });
+    return Object.keys(agg).map(function (id) {
+      var a = agg[id];
+      return { id: id, label: a.meta.label, category: a.meta.category,
+               device: a.meta.device, raw: a.raw,
+               score: a.total / n, best: a.best };
+    }).sort(function (x, y) { return y.score - x.score; });
+  }
 
   /* prompt = what CLIP scores; label = what the user sees;
      category = FixAm category it maps to; device = search phrase. */
@@ -468,7 +595,11 @@
     ocrCandidates: ocrCandidates, safetyFor: safetyFor, toolsFor: toolsFor,
     checklistFor: checklistFor, encodePack: encodePack, decodePack: decodePack,
     clean: clean,
-    VISION_MODEL: VISION_MODEL, VISION_LABELS: VISION_LABELS,
+    QUICK_MODEL: QUICK_MODEL, DEEP_MODEL: DEEP_MODEL,
+    VISION_MODEL: VISION_MODEL, shouldAutoIdentify: shouldAutoIdentify,
+    IMAGENET_MAP: IMAGENET_MAP, mapImageNetLabel: mapImageNetLabel,
+    mapQuickResults: mapQuickResults,
+    VISION_LABELS: VISION_LABELS,
     ATTRIBUTE_LABELS: ATTRIBUTE_LABELS, visionLabelByPrompt: visionLabelByPrompt,
     mergeVisionResults: mergeVisionResults, pickAttributes: pickAttributes,
     isPublicImageUrl: isPublicImageUrl, reverseLaunchers: reverseLaunchers,

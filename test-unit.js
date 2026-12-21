@@ -85,10 +85,40 @@ ok("vision labels rich set >= 24", C.VISION_LABELS.length >= 24);
 ok("vision labels map to real categories",
   C.VISION_LABELS.every(l => C.CATEGORIES.some(c => c.id === l.category)));
 ok("attribute labels >= 12", C.ATTRIBUTE_LABELS.length >= 12);
-ok("model consent size honest ~154MB", C.VISION_MODEL.downloadMB === 154 &&
-  /154 MB/.test(C.VISION_MODEL.note) && /never uploaded/.test(C.VISION_MODEL.note));
-ok("model id clip q8 wasm", C.VISION_MODEL.id === "Xenova/clip-vit-base-patch32" &&
-  C.VISION_MODEL.dtype === "q8" && C.VISION_MODEL.device === "wasm");
+ok("deep model optional 154MB labelled", C.DEEP_MODEL.downloadMB === 154 &&
+  /154 MB/.test(C.DEEP_MODEL.note) && /optional/i.test(C.DEEP_MODEL.note) &&
+  /never uploaded/.test(C.DEEP_MODEL.note));
+ok("deep model id clip q8 wasm", C.DEEP_MODEL.id === "Xenova/clip-vit-base-patch32" &&
+  C.DEEP_MODEL.dtype === "q8" && C.DEEP_MODEL.device === "wasm");
+ok("quick model tiny mobilenet q8", C.QUICK_MODEL.id === "onnx-community/mobilenet_v2_1.0_224-ONNX" &&
+  C.QUICK_MODEL.task === "image-classification" && C.QUICK_MODEL.dtype === "q8");
+ok("quick model size small <20MB, model 3.5MB", C.QUICK_MODEL.downloadMB < 20 &&
+  C.QUICK_MODEL.modelMB === 3.5 && /never wait/.test(C.QUICK_MODEL.note));
+ok("auto-id default on", C.shouldAutoIdentify(null, false) === true &&
+  C.shouldAutoIdentify({ effectiveType: "4g" }, false) === true);
+ok("auto-id off when opted out / data saver / 2g",
+  C.shouldAutoIdentify(null, true) === false &&
+  C.shouldAutoIdentify({ saveData: true }, false) === false &&
+  C.shouldAutoIdentify({ effectiveType: "2g" }, false) === false &&
+  C.shouldAutoIdentify({ effectiveType: "slow-2g" }, false) === false);
+const quick = C.mapQuickResults([[
+  { label: "spotlight, spot", score: 0.62 },
+  { label: "cellular telephone, cellular phone, cellphone, cell, mobile phone", score: 0.11 },
+  { label: "tabby, tabby cat", score: 0.2 },
+  { label: "remote control, remote", score: 0.04 }
+], [
+  { label: "table lamp", score: 0.3 },
+  { label: "cellular telephone, cellular phone, cellphone, cell, mobile phone", score: 0.2 }
+]]);
+ok("quick map spotlight+lamp merge to torch top", quick[0].id === "torch" &&
+  quick[0].category === "torch" && Math.abs(quick[0].score - 0.46) < 0.001,
+  JSON.stringify(quick));
+ok("quick map phone second, cat dropped", quick[1].id === "phone" &&
+  !quick.some(g => /tabby/.test(g.label)));
+ok("quick map categories real", C.IMAGENET_MAP.every(m =>
+  C.CATEGORIES.some(c => c.id === m.category)));
+ok("quick map empty safe", C.mapQuickResults([]).length === 0 &&
+  C.mapImageNetLabel("golden retriever") === null);
 
 const torchPrompt = C.VISION_LABELS.find(l => l.id === "torch").prompt;
 const phonePrompt = C.VISION_LABELS.find(l => l.id === "phone").prompt;
