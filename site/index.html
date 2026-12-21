@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FixAm — find the guide, fix it yourself</title>
+<meta name="description" content="Snap a photo of the thing that's broken, say what's wrong, and FixAm pulls real repair guides, teardown videos and manuals from iFixit, YouTube and the web.">
+<meta name="theme-color" content="#14100c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:title" content="FixAm — find the guide, fix it yourself">
+<meta property="og:description" content="Photo + symptom in, real repair guides out. iFixit, YouTube teardowns, manuals, parts.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"><div class="glow g1"></div><div class="glow g2"></div></div>
+
+<header class="top">
+  <div class="brand"><span class="brand-mark" data-icon="wrench" data-size="22"></span>
+    <div><h1>FixAm</h1><p>Find the guide. Fix it yourself.</p></div>
+  </div>
+  <button id="demoBtn" class="btn ghost small"><span data-icon="sparkle" data-size="16"></span> Try the torch demo</button>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="find" role="tab"><span data-icon="search" data-size="17"></span>Find guides</button>
+  <button class="tab" data-tab="companion" role="tab"><span data-icon="list" data-size="17"></span>Repair companion</button>
+  <button class="tab" data-tab="history" role="tab"><span data-icon="history" data-size="17"></span>History</button>
+</nav>
+
+<main>
+<!-- ============ FIND ============ -->
+<section id="tab-find" class="panel active">
+  <div class="card">
+    <h2><span class="step">1</span> Photo of the thing <span class="opt">optional, helps a lot</span></h2>
+    <div id="photoZone" class="photo-zone">
+      <canvas id="photoCanvas" hidden></canvas>
+      <div id="photoEmpty" class="photo-empty">
+        <span data-icon="camera" data-size="34"></span>
+        <p>Snap or upload a photo — especially the label with the model number.</p>
+        <div class="row">
+          <label class="btn primary"><span data-icon="camera" data-size="17"></span>Take photo
+            <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden></label>
+          <label class="btn"><span data-icon="upload" data-size="17"></span>Upload
+            <input id="uploadInput" type="file" accept="image/*" hidden></label>
+        </div>
+      </div>
+    </div>
+    <div id="photoTools" class="row wrap" hidden>
+      <button id="rotateBtn" class="btn small"><span data-icon="rotate" data-size="15"></span>Rotate</button>
+      <button id="cropBtn" class="btn small" aria-pressed="false"><span data-icon="crop" data-size="15"></span>Square crop</button>
+      <button id="ocrBtn" class="btn small accent"><span data-icon="scan" data-size="15"></span>Read label text</button>
+      <button id="photoClear" class="btn small danger"><span data-icon="trash" data-size="15"></span>Remove</button>
+    </div>
+    <div id="ocrBox" hidden>
+      <div class="ocr-head"><span data-icon="tag" data-size="16"></span><strong>Label text found</strong>
+        <span id="ocrStatus" class="muted"></span></div>
+      <div id="ocrChips" class="chips"></div>
+      <textarea id="ocrText" rows="3" aria-label="Text read from photo, editable"></textarea>
+      <p class="hint">Tap a chip to use it as the device/model. Edit the text if the reader misread — it only sees letters, it doesn't know your device.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">2</span> What is it, and what's wrong?</h2>
+    <label class="field"><span>Device name / model <span class="opt">if you know it</span></span>
+      <input id="deviceInput" type="text" placeholder="e.g. LED hand torch, Tecno Spark 10, OX standing fan" autocomplete="off">
+    </label>
+    <p class="field-label">Category</p>
+    <div id="catGrid" class="chip-grid" role="radiogroup" aria-label="Category"></div>
+    <p class="field-label">Symptom</p>
+    <div id="symGrid" class="chip-grid" role="radiogroup" aria-label="Symptom"></div>
+    <label class="field"><span>Anything else? <span class="opt">free text sharpens the search</span></span>
+      <input id="detailsInput" type="text" placeholder="e.g. shaking after I removed two screws, shell won't open" autocomplete="off">
+    </label>
+    <button id="findBtn" class="btn primary big"><span data-icon="search" data-size="19"></span>Find repair guides</button>
+    <p class="hint">FixAm searches real guides made by real people — iFixit, YouTube, manuals, forums. It never invents instructions.</p>
+  </div>
+
+  <div id="results" hidden>
+    <div class="card result-head">
+      <div>
+        <h2 id="resultTitle">Guides</h2>
+        <p id="resultSub" class="muted"></p>
+      </div>
+      <div class="row">
+        <button id="shareBtn" class="btn small"><span data-icon="share" data-size="15"></span>Share pack</button>
+        <button id="saveBtn" class="btn small"><span data-icon="heart" data-size="15"></span>Save repair</button>
+      </div>
+    </div>
+    <div id="safetyBox"></div>
+    <div class="card">
+      <h3><span data-icon="book" data-size="18"></span> Live iFixit guides</h3>
+      <div id="ifixitBox"><p class="muted">Searching iFixit…</p></div>
+    </div>
+    <div class="card">
+      <h3><span data-icon="search" data-size="18"></span> Guide searches, ranked</h3>
+      <p class="hint">These open searches on each site (labelled honestly) — pick the result that matches your exact model.</p>
+      <div id="queryList" class="query-list"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ COMPANION ============ -->
+<section id="tab-companion" class="panel">
+  <div class="card">
+    <h2><span data-icon="shield" data-size="19"></span> Safety first</h2>
+    <div id="compSafety"></div>
+  </div>
+  <div class="card">
+    <h2><span data-icon="wrench" data-size="19"></span> Tools checklist</h2>
+    <div id="toolList" class="check-list"></div>
+  </div>
+  <div class="card">
+    <h2><span data-icon="layers" data-size="19"></span> Won't open? Hidden fasteners</h2>
+    <p class="hint">General know-how for most gadgets — not specific to your device. Your teardown video is the authority.</p>
+    <div id="fastenerList"></div>
+  </div>
+  <div class="card">
+    <h2><span data-icon="list" data-size="19"></span> Repair steps</h2>
+    <div class="progress"><div id="stepProgress"></div></div>
+    <div id="stepList" class="check-list"></div>
+  </div>
+  <div class="card">
+    <h2><span data-icon="image" data-size="19"></span> Teardown photo log</h2>
+    <p class="hint">Photograph every layer before you disconnect it. Reassembly = this log in reverse. Stored only on this phone.</p>
+    <div class="row wrap">
+      <label class="btn small primary"><span data-icon="camera" data-size="15"></span>Add photo
+        <input id="logInput" type="file" accept="image/*" capture="environment" hidden></label>
+      <button id="reverseBtn" class="btn small" aria-pressed="false"><span data-icon="reverse" data-size="15"></span>Reassembly view</button>
+    </div>
+    <div id="logList" class="log-list"></div>
+    <p id="logEmpty" class="muted">No photos yet. First shot: the device before you open it.</p>
+  </div>
+</section>
+
+<!-- ============ HISTORY ============ -->
+<section id="tab-history" class="panel">
+  <div class="card">
+    <h2><span data-icon="history" data-size="19"></span> Saved repairs</h2>
+    <div id="historyList"></div>
+    <p id="historyEmpty" class="muted">Nothing saved yet. Find guides, then tap “Save repair”.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Guides belong to their makers — FixAm just finds them. Always follow the guide for your exact model, and stop if a battery is swollen or you smell burning.</p>
+  <a class="hub" href="https://iambangees.github.io/bangees-hub/">More projects by Bangees →</a>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="core.js"></script>
+<script src="icons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
