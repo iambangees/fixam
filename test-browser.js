@@ -58,6 +58,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("hub footer link", await page.$eval("footer .hub", a => a.href.includes("bangees-hub")));
   ok("instant-first banner, no download", await page.$eval("body", el =>
     /Guides are instant/.test(el.textContent) && /no download/.test(el.textContent)));
+  /* v4 regression: symptom-FIRST tap (no photo/device/category) = guides.
+     This dead tap was the owner's "Doesn't work!" */
+  await page.evaluate(() => document.querySelector("[data-sym]").click());
+  await sleep(700);
+  ok("v4 symptom-first tap opens guides", await page.evaluate(() =>
+    !document.getElementById("results").hidden &&
+    document.querySelectorAll("#queryList .query").length >= 9));
+  ok("v4 self-heal watchdog present", await page.evaluate(() =>
+    document.documentElement.innerHTML.includes("fixamHeal")));
   ok("deep identify optional labelled 154", await page.evaluate(() =>
     /Deep identify/.test(document.body.textContent)));
   await page.screenshot({ path: path.join(__dirname, "test-screenshot-home.png") });
