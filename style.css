@@ -171,3 +171,7 @@ footer .hub{color:var(--amber2);text-decoration:none;font-weight:600}
 .reverse-btn h4{margin:0 0 2px;font-size:15px}
 .reverse-btn p{margin:0;color:var(--muted);font-size:13px}
 .reverse-btn .ext{margin-left:auto;color:var(--teal);flex:none}
+/* v3 instant-first */
+.card.instant{border-color:#14564d;background:linear-gradient(135deg,#0f2b27,#211a12)}
+.card.instant p{margin:0;font-size:14.5px;line-height:1.5}
+#visionActions{margin:10px 0}

@@ -1,4 +1,4 @@
-var CACHE = "fixam-v2";
+var CACHE = "fixam-v3";
 var ASSETS = ["./", "index.html", "style.css", "app.js", "core.js", "icons.js",
   "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", function (e) {
