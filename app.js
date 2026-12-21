@@ -3,11 +3,15 @@
 (function () {
   "use strict";
   var C = window.FixAmCore, I = window.FixAmIcons;
+  if (!C || !I) { window.__fixamBroken = true; return; }
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? "" : s)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;"); };
 
+  /* Null-safe binding: a stale cached page missing new elements must
+     never kill the whole app (v2 HTML + v3 JS did exactly that). */
+  function on(id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); }
   var state = { category: "torch", symptom: "", photo: null, rotation: 0,
                 squareCrop: false, lastInput: null, reverseLog: false,
                 photos: [], photoIndex: 0, vision: null, visionAttrs: [],
@@ -55,17 +59,16 @@
       b.addEventListener("click", function () {
         state.category = b.dataset.cat; state.manualCategory = true;
         renderPickers(); renderCompanion();
-        if (state.symptom && (state.photo || $("deviceInput").value.trim()))
-          findGuides(currentInput());
+        if (state.symptom) findGuides(currentInput());
       });
     });
     document.querySelectorAll("[data-sym]").forEach(function (b) {
       b.addEventListener("click", function () {
-        state.symptom = state.symptom === b.dataset.sym ? "" : b.dataset.sym;
+        state.symptom = b.dataset.sym;
         renderPickers();
-        /* One tap = guides instantly. No model, no waiting. */
-        if (state.symptom && (state.photo || $("deviceInput").value.trim() ||
-            state.manualCategory)) findGuides(currentInput());
+        /* One tap = guides instantly, from ANY state (symptom-first
+           included). No model, no waiting, no dead tap. */
+        findGuides(currentInput());
       });
     });
   }
@@ -139,18 +142,18 @@
     img.onerror = function () { toast("That file didn't load as a photo. Try another."); };
     img.src = url;
   }
-  $("cameraInput").addEventListener("change", function (e) { loadPhoto(e.target.files[0]); e.target.value = ""; });
-  $("uploadInput").addEventListener("change", function (e) { loadPhoto(e.target.files[0]); e.target.value = ""; });
-  $("angleInput").addEventListener("change", function (e) { loadPhoto(e.target.files[0], true); e.target.value = ""; });
-  $("rotateBtn").addEventListener("click", function () {
+  on("cameraInput", "change", function (e) { loadPhoto(e.target.files[0]); e.target.value = ""; });
+  on("uploadInput", "change", function (e) { loadPhoto(e.target.files[0]); e.target.value = ""; });
+  on("angleInput", "change", function (e) { loadPhoto(e.target.files[0], true); e.target.value = ""; });
+  on("rotateBtn", "click", function () {
     state.rotation = (state.rotation + 90) % 360; drawPhoto();
   });
-  $("cropBtn").addEventListener("click", function () {
+  on("cropBtn", "click", function () {
     state.squareCrop = !state.squareCrop;
     $("cropBtn").setAttribute("aria-pressed", String(state.squareCrop));
     drawPhoto();
   });
-  $("photoClear").addEventListener("click", function () {
+  on("photoClear", "click", function () {
     state.photo = null; state.photos = []; state.photoIndex = 0;
     state.identifyToken++; state.quickRunning = false;
     state.vision = null; state.visionAttrs = []; state.selectedAttrs = [];
@@ -177,7 +180,7 @@
     });
     return tesseractLoading;
   }
-  $("ocrBtn").addEventListener("click", function () {
+  on("ocrBtn", "click", function () {
     if (!state.photo) return;
     $("ocrBox").hidden = false;
     $("ocrStatus").textContent = "Loading text reader (first time downloads a few MB)…";
@@ -393,6 +396,12 @@
   function maybeAutoSmartId() {
     if (!state.photos.length) return;
     var conn = navigator.connection || null;
+    var lowMem = navigator.deviceMemory && navigator.deviceMemory <= 2;
+    if (lowMem && !smartOptedOut()) {
+      setSmartButtons(false, true);
+      $("visionStatus").textContent = "Smart ID paused on this phone to keep things smooth. Guides are instant; tap Run Smart ID if you want it.";
+      return;
+    }
     if (!C.shouldAutoIdentify(conn, smartOptedOut())) {
       setSmartButtons(false, true);
       $("visionStatus").textContent = smartOptedOut() ?
@@ -447,9 +456,9 @@
         setTimeout(function () { $("visionProgressWrap").hidden = true; }, 700);
     }
   }
-  $("smartBtn").addEventListener("click", runQuickIdentify);
-  $("smartRunBtn").addEventListener("click", runQuickIdentify);
-  $("smartCancelBtn").addEventListener("click", function () {
+  on("smartBtn", "click", runQuickIdentify);
+  on("smartRunBtn", "click", runQuickIdentify);
+  on("smartCancelBtn", "click", function () {
     state.identifyToken++;
     state.quickRunning = false;
     try { localStorage.setItem("fixam-smart-optout", "1"); } catch (e) {}
@@ -458,7 +467,7 @@
     $("visionStatus").textContent =
       "Smart ID cancelled — it won't auto-run again. Guides are instant; tap Run Smart ID if you change your mind.";
   });
-  $("deepBtn").addEventListener("click", function () {
+  on("deepBtn", "click", function () {
     if (!state.photos.length) return;
     $("visionBox").hidden = false;
     var consented = false;
@@ -469,12 +478,12 @@
     $("visionConsent").hidden = false;
     $("visionBox").scrollIntoView({ behavior: "smooth", block: "center" });
   });
-  $("visionYes").addEventListener("click", runDeepIdentify);
-  $("visionNo").addEventListener("click", function () {
+  on("visionYes", "click", runDeepIdentify);
+  on("visionNo", "click", function () {
     $("visionConsent").hidden = true;
     $("visionStatus").textContent = "Deep identify skipped. Smart ID + reverse search + instant guides still get you there.";
   });
-  $("guidesNowBtn").addEventListener("click", function () {
+  on("guidesNowBtn", "click", function () {
     findGuides(currentInput());
   });
 
@@ -532,7 +541,7 @@
       b.addEventListener("click", function () { launchReverse(engines[+b.dataset.reverse]); });
     });
   }
-  $("publicUrlInput").addEventListener("input", renderReverse);
+  on("publicUrlInput", "input", renderReverse);
 
   /* ---------- guide finder ---------- */
   function currentInput() {
@@ -628,17 +637,17 @@
     renderCompanion();
     if (!opts.noScroll) $("results").scrollIntoView({ behavior: "smooth", block: "start" });
   }
-  $("findBtn").addEventListener("click", function () {
+  on("findBtn", "click", function () {
     /* Instant, always. Category chip alone is enough to rank guides;
        photo/symptom/device only sharpen them. Never blocked by AI. */
     findGuides(currentInput());
   });
-  $("deviceInput").addEventListener("input", function () {
+  on("deviceInput", "input", function () {
     state.manualDevice = true;
   });
 
   /* ---------- demo ---------- */
-  $("demoBtn").addEventListener("click", function () {
+  on("demoBtn", "click", function () {
     $("deviceInput").value = C.DEMO.device;
     $("detailsInput").value = C.DEMO.details;
     state.category = C.DEMO.category; state.symptom = C.DEMO.symptom;
@@ -649,7 +658,7 @@
   });
 
   /* ---------- share pack ---------- */
-  $("shareBtn").addEventListener("click", function () {
+  on("shareBtn", "click", function () {
     var input = state.lastInput || currentInput();
     var url = location.origin + location.pathname + "#pack=" + C.encodePack(input);
     var text = "FixAm search pack: " + C.devicePhrase(input) + " — " + url;
@@ -697,7 +706,7 @@
       });
     });
   }
-  $("saveBtn").addEventListener("click", function () {
+  on("saveBtn", "click", function () {
     var input = state.lastInput || currentInput();
     var hist = loadHistory();
     hist.unshift({ device: input.device, category: input.category,
@@ -805,7 +814,7 @@
       $("logEmpty").textContent = "Photo log storage isn't available in this browser.";
     });
   }
-  $("logInput").addEventListener("change", function (e) {
+  on("logInput", "change", function (e) {
     var file = e.target.files[0]; if (!file) return;
     var url = URL.createObjectURL(file), img = new Image();
     img.onload = function () {
@@ -821,7 +830,7 @@
     img.src = url;
     e.target.value = "";
   });
-  $("reverseBtn").addEventListener("click", function () {
+  on("reverseBtn", "click", function () {
     state.reverseLog = !state.reverseLog;
     $("reverseBtn").setAttribute("aria-pressed", String(state.reverseLog));
     renderLog();
@@ -850,7 +859,17 @@
   }
 
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
-    navigator.serviceWorker.register("sw.js").catch(function () {});
+    var hadController = !!navigator.serviceWorker.controller;
+    var reloadedForUpdate = false;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      /* New version took over: reload once so HTML/JS always match. */
+      if (hadController && !reloadedForUpdate) {
+        reloadedForUpdate = true; location.reload();
+      }
+    });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+      .then(function (reg) { reg.update().catch(function () {}); })
+      .catch(function () {});
   }
   window.__fixam = { state: state, findGuides: findGuides, currentInput: currentInput,
                      runQuickIdentify: runQuickIdentify,

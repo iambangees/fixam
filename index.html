@@ -12,7 +12,7 @@
 <meta property="og:title" content="FixAm — find the guide, fix it yourself">
 <meta property="og:description" content="Photo + symptom in, real repair guides out. iFixit, YouTube teardowns, manuals, parts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div class="bg" aria-hidden="true"><div class="glow g1"></div><div class="glow g2"></div></div>
@@ -198,8 +198,29 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js"></script>
-<script src="icons.js"></script>
-<script src="app.js"></script>
+<script src="core.js?v=4"></script>
+<script src="icons.js?v=4"></script>
+<script src="app.js?v=4"></script>
+<script>
+/* Self-heal watchdog: if the app didn't boot (stale/mismatched cache),
+   offer one tap to clear caches + service worker and reload fresh. */
+setTimeout(function () {
+  if (window.__fixam) return;
+  var d = document.createElement("div");
+  d.style.cssText = "position:fixed;inset:auto 12px 12px 12px;z-index:99;background:#2a1c10;color:#ffe9d6;border:1px solid #b96a2c;border-radius:14px;padding:14px;font:15px system-ui";
+  d.innerHTML = "<strong>FixAm didn't load properly</strong> (old cached copy). " +
+    '<button id="fixamHeal" style="display:block;width:100%;margin-top:10px;padding:12px;border:0;border-radius:10px;background:#ff8a3d;color:#1c1005;font-weight:700;font-size:16px">Tap to fix and reload</button>';
+  document.body.appendChild(d);
+  document.getElementById("fixamHeal").onclick = function () {
+    var done = function () { location.reload(); };
+    var jobs = [];
+    if (window.caches) jobs.push(caches.keys().then(function (ks) {
+      return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+    if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations()
+      .then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+    Promise.all(jobs).then(done, done);
+  };
+}, 3500);
+</script>
 </body>
 </html>
