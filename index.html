@@ -48,11 +48,42 @@
         </div>
       </div>
     </div>
+    <div id="photoThumbs" class="thumbs" hidden></div>
     <div id="photoTools" class="row wrap" hidden>
+      <button id="identifyBtn" class="btn small primary"><span data-icon="eye" data-size="15"></span>Identify with AI</button>
+      <label class="btn small"><span data-icon="plus" data-size="15"></span>Add angle
+        <input id="angleInput" type="file" accept="image/*" hidden></label>
       <button id="rotateBtn" class="btn small"><span data-icon="rotate" data-size="15"></span>Rotate</button>
       <button id="cropBtn" class="btn small" aria-pressed="false"><span data-icon="crop" data-size="15"></span>Square crop</button>
       <button id="ocrBtn" class="btn small accent"><span data-icon="scan" data-size="15"></span>Read label text</button>
       <button id="photoClear" class="btn small danger"><span data-icon="trash" data-size="15"></span>Remove</button>
+    </div>
+    <div id="visionBox" hidden>
+      <div class="ocr-head"><span data-icon="eye" data-size="16"></span><strong>What FixAm sees</strong>
+        <span id="visionStatus" class="muted"></span></div>
+      <div id="visionConsent" hidden>
+        <p class="hint" id="visionConsentText"></p>
+        <div class="row wrap">
+          <button id="visionYes" class="btn small primary"><span data-icon="download" data-size="15"></span>Download model &amp; identify</button>
+          <button id="visionNo" class="btn small">Not now</button>
+        </div>
+      </div>
+      <div class="progress" id="visionProgressWrap" hidden><div id="visionProgress"></div></div>
+      <div id="visionGuesses"></div>
+      <div id="visionAttrs"></div>
+      <div id="visionColours"></div>
+      <ul id="visionTips" class="tips"></ul>
+      <p class="hint">Honest limit: this is on-device AI guessing what the object is — it is not Google Lens and has no web image index. For true Lens matching, use the reverse image search below: FixAm never uploads your photo — it only goes there when you tap and paste/upload it yourself.</p>
+    </div>
+    <div id="reverseBox" hidden>
+      <div class="ocr-head"><span data-icon="images" data-size="16"></span><strong>Reverse image search</strong>
+        <span class="muted">the real Lens-level indexes</span></div>
+      <p class="hint">Tap an engine: FixAm copies/downloads your prepared photo and opens the engine — you paste or upload it there. FixAm never uploads your photo to any host. Or paste a public image URL for one-tap search:</p>
+      <div class="row wrap">
+        <input id="publicUrlInput" type="text" placeholder="Public image URL (optional) https://…" autocomplete="off" style="flex:1;min-width:200px">
+      </div>
+      <div id="reverseList" class="reverse-list"></div>
+      <p class="hint" id="reverseStatus"></p>
     </div>
     <div id="ocrBox" hidden>
       <div class="ocr-head"><span data-icon="tag" data-size="16"></span><strong>Label text found</strong>
@@ -94,6 +125,11 @@
     <div class="card">
       <h3><span data-icon="book" data-size="18"></span> Live iFixit guides</h3>
       <div id="ifixitBox"><p class="muted">Searching iFixit…</p></div>
+    </div>
+    <div class="card">
+      <h3><span data-icon="cart" data-size="18"></span> Same / similar product</h3>
+      <p class="hint">Built from what FixAm detected + label text. Matching a listing photo confirms the exact model.</p>
+      <div id="similarList" class="query-list"></div>
     </div>
     <div class="card">
       <h3><span data-icon="search" data-size="18"></span> Guide searches, ranked</h3>

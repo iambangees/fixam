@@ -91,6 +91,8 @@
   function buildQueries(input) {
     input = input || {};
     var dev = devicePhrase(input);
+    if (!clean(input.device) && input.visionDevice) dev = clean(input.visionDevice);
+    var attrText = (input.attributes || []).slice(0, 2).join(" ");
     var sym = symById(input.symptom);
     var extra = clean(input.details);
     var symPhrase = sym ? sym.phrases[0] : "";
@@ -103,8 +105,8 @@
       main, "https://www.youtube.com/results?search_query=" + enc(main),
       "Video walkthroughs of the same fault — best first stop for most repairs.");
     add("YouTube", "Teardown: see inside before you open yours",
-      dev + " teardown disassembly",
-      "https://www.youtube.com/results?search_query=" + enc(dev + " teardown disassembly"),
+      clean(dev + " " + attrText + " teardown disassembly"),
+      "https://www.youtube.com/results?search_query=" + enc(clean(dev + " " + attrText + " teardown disassembly")),
       "Shows hidden screws, clips and cable layout so you don't break anything opening it.");
     if (input.symptom === "wontopen" || !sym) {
       add("YouTube", "How to open it without breaking the casing",
@@ -227,6 +229,237 @@
     } catch (e) { return null; }
   }
 
+  /* ---------- v2 image intelligence (pure logic) ----------
+     On-device CLIP zero-shot guesses + reverse-image launchers +
+     similar-product searches. Honest limit: this is NOT Google Lens.
+     Lens matches against Google's web-scale image index; FixAm guesses
+     what the object is on-device, then hands your photo (only when you
+     tap) to the real Lens/Bing/Yandex/TinEye indexes. */
+  var VISION_MODEL = {
+    id: "Xenova/clip-vit-base-patch32",
+    task: "zero-shot-image-classification",
+    dtype: "q8", device: "wasm",
+    downloadMB: 154,
+    note: "One-time ~154 MB download, cached in your browser after that. Wi-Fi recommended; weak phones may be slow. Your photo is analysed on this phone and never uploaded by FixAm."
+  };
+
+  /* prompt = what CLIP scores; label = what the user sees;
+     category = FixAm category it maps to; device = search phrase. */
+  var VISION_LABELS = [
+    { id: "torch", label: "LED torch / flashlight", prompt: "a photo of an LED flashlight torch", category: "torch", device: "LED hand torch flashlight" },
+    { id: "phone", label: "Smartphone", prompt: "a photo of a smartphone", category: "phone", device: "smartphone" },
+    { id: "earbuds", label: "Wireless earbuds + case", prompt: "a photo of wireless earbuds in a charging case", category: "earbuds", device: "wireless earbuds" },
+    { id: "headphones", label: "Headphones", prompt: "a photo of over-ear headphones", category: "earbuds", device: "headphones" },
+    { id: "fan", label: "Electric fan", prompt: "a photo of an electric standing fan", category: "fan", device: "electric fan" },
+    { id: "generator", label: "Generator", prompt: "a photo of a petrol generator", category: "generator", device: "petrol generator" },
+    { id: "remote", label: "Remote control", prompt: "a photo of a TV remote control", category: "remote", device: "remote control" },
+    { id: "laptop", label: "Laptop", prompt: "a photo of a laptop computer", category: "laptop", device: "laptop" },
+    { id: "kettle", label: "Electric kettle", prompt: "a photo of an electric kettle", category: "appliance", device: "electric kettle" },
+    { id: "blender", label: "Blender", prompt: "a photo of a kitchen blender", category: "appliance", device: "blender" },
+    { id: "tv", label: "Television", prompt: "a photo of a flat screen television", category: "appliance", device: "television TV" },
+    { id: "controller", label: "Game controller", prompt: "a photo of a video game controller", category: "toy", device: "game controller" },
+    { id: "powerbank", label: "Power bank", prompt: "a photo of a power bank battery pack", category: "toy", device: "power bank" },
+    { id: "charger", label: "Charger / adapter", prompt: "a photo of a phone charger adapter", category: "toy", device: "charger adapter" },
+    { id: "speaker", label: "Bluetooth speaker", prompt: "a photo of a portable bluetooth speaker", category: "toy", device: "bluetooth speaker" },
+    { id: "watch", label: "Watch / smartwatch", prompt: "a photo of a wrist watch", category: "toy", device: "watch" },
+    { id: "camera", label: "Camera", prompt: "a photo of a camera", category: "toy", device: "camera" },
+    { id: "microwave", label: "Microwave oven", prompt: "a photo of a microwave oven", category: "appliance", device: "microwave oven" },
+    { id: "fridge", label: "Fridge / freezer", prompt: "a photo of a refrigerator fridge", category: "appliance", device: "refrigerator fridge" },
+    { id: "washer", label: "Washing machine", prompt: "a photo of a washing machine", category: "appliance", device: "washing machine" },
+    { id: "tool", label: "Power tool", prompt: "a photo of a cordless power drill tool", category: "other", device: "power tool drill" },
+    { id: "shoe", label: "Shoe / sneaker", prompt: "a photo of a shoe sneaker", category: "other", device: "shoe sneaker" },
+    { id: "bag", label: "Bag / backpack", prompt: "a photo of a bag backpack", category: "other", device: "bag backpack" },
+    { id: "furniture", label: "Furniture", prompt: "a photo of a chair furniture", category: "other", device: "furniture chair" },
+    { id: "bicycle", label: "Bicycle", prompt: "a photo of a bicycle", category: "other", device: "bicycle" },
+    { id: "toy", label: "Toy", prompt: "a photo of a children's toy", category: "toy", device: "electronic toy" }
+  ];
+
+  var ATTRIBUTE_LABELS = [
+    { id: "plastic", label: "Plastic casing", prompt: "a plastic casing shell", query: "plastic casing" },
+    { id: "metal", label: "Metal body", prompt: "a metal body casing", query: "metal body" },
+    { id: "screws", label: "Screws visible", prompt: "visible screws on a device", query: "screws" },
+    { id: "cracked-screen", label: "Cracked screen", prompt: "a cracked broken screen", query: "cracked screen" },
+    { id: "battery-compartment", label: "Battery compartment", prompt: "an open battery compartment", query: "battery compartment" },
+    { id: "usb", label: "USB port", prompt: "a USB charging port", query: "USB port" },
+    { id: "led", label: "LED bulb / lens", prompt: "an LED bulb lens light", query: "LED" },
+    { id: "buttons", label: "Buttons / switch", prompt: "buttons and a power switch", query: "button switch" },
+    { id: "cable", label: "Cable / wire", prompt: "a cable wire cord", query: "cable" },
+    { id: "label", label: "Printed label / text", prompt: "a printed label with text and model number", query: "model label" },
+    { id: "rust", label: "Rust / corrosion", prompt: "rust corrosion damage", query: "corrosion" },
+    { id: "cracked-plastic", label: "Cracked / broken plastic", prompt: "cracked broken plastic damage", query: "broken plastic" },
+    { id: "circuit", label: "Circuit board inside", prompt: "an exposed electronic circuit board", query: "circuit board" },
+    { id: "battery", label: "Battery", prompt: "a rechargeable battery cell", query: "battery" }
+  ];
+
+  function visionLabelByPrompt(prompt, set) {
+    var list = set === "attribute" ? ATTRIBUTE_LABELS : VISION_LABELS;
+    for (var i = 0; i < list.length; i++) if (list[i].prompt === prompt) return list[i];
+    return null;
+  }
+
+  /* Merge classifier outputs from up to 4 angles: average scores per
+     label, keep best single-photo score too. Input: array (per photo)
+     of [{label: prompt, score}]. Output sorted desc with label meta. */
+  function mergeVisionResults(perPhoto, set) {
+    var agg = {};
+    (perPhoto || []).forEach(function (results) {
+      (results || []).forEach(function (r) {
+        var meta = visionLabelByPrompt(r.label, set);
+        if (!meta || typeof r.score !== "number") return;
+        if (!agg[meta.id]) agg[meta.id] = { meta: meta, total: 0, count: 0, best: 0 };
+        agg[meta.id].total += r.score; agg[meta.id].count++;
+        if (r.score > agg[meta.id].best) agg[meta.id].best = r.score;
+      });
+    });
+    return Object.keys(agg).map(function (id) {
+      var a = agg[id];
+      return { id: id, label: a.meta.label, prompt: a.meta.prompt,
+               category: a.meta.category || null, device: a.meta.device || null,
+               query: a.meta.query || null,
+               score: a.total / Math.max(1, (perPhoto || []).length),
+               best: a.best, photos: a.count };
+    }).sort(function (x, y) { return y.score - x.score; });
+  }
+
+  /* Attributes worth showing: relative to the top attribute, so a flat
+     distribution doesn't claim everything is present. */
+  function pickAttributes(merged, max) {
+    if (!merged || !merged.length) return [];
+    var top = merged[0].score;
+    return merged.filter(function (a, i) {
+      return i < (max || 4) && a.score >= Math.max(0.08, top * 0.45);
+    });
+  }
+
+  function isPublicImageUrl(u) {
+    if (!u || typeof u !== "string") return false;
+    try {
+      var url = new URL(u.trim());
+      if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+      if (/^(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url.hostname)) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* Reverse-image engines. byUrl = engine fetches a PUBLIC image URL
+     itself (verified URL patterns 2026-12-21). landing = upload page
+     for the copy/download-then-upload flow. FixAm never uploads the
+     photo anywhere itself — the user taps, then pastes/uploads there. */
+  function reverseLaunchers(publicUrl) {
+    var has = isPublicImageUrl(publicUrl);
+    var u = has ? enc(publicUrl.trim()) : null;
+    return [
+      { id: "lens", name: "Google Lens", strength: "Best product matching — the real Lens index",
+        landing: "https://images.google.com/",
+        byUrl: has ? "https://lens.google.com/uploadbyurl?url=" + u : null,
+        instruction: "Tap the camera icon in the search bar, then paste (Ctrl/Cmd+V) or upload the prepared image." },
+      { id: "bing", name: "Bing Visual Search", strength: "Strong shopping + similar products",
+        landing: "https://www.bing.com/visualsearch",
+        byUrl: has ? "https://www.bing.com/images/searchbyimage?cbir=sbi&imgurl=" + u : null,
+        instruction: "Paste the image or upload the prepared file in the visual search box." },
+      { id: "yandex", name: "Yandex Images", strength: "Often best for exact object / gadget matches",
+        landing: "https://yandex.com/images/",
+        byUrl: has ? "https://yandex.com/images/search?rpt=imageview&url=" + u : null,
+        instruction: "Tap the camera icon, then upload the prepared image." },
+      { id: "tineye", name: "TinEye", strength: "Finds copies of this exact image online",
+        landing: "https://tineye.com/",
+        byUrl: has ? "https://tineye.com/search?url=" + u : null,
+        instruction: "Upload the prepared image on the TinEye homepage." }
+    ];
+  }
+
+  /* "Find the same / similar product" + "identify this" searches,
+     built from detected label + OCR + attributes + colour. */
+  function matchPhrase(input) {
+    input = input || {};
+    var parts = [];
+    var dev = clean(input.device);
+    if (dev) parts.push(dev);
+    else if (input.visionLabel) parts.push(clean(input.visionLabel));
+    if (input.ocrModel) parts.push(clean(input.ocrModel));
+    if (input.colour) parts.push(clean(input.colour));
+    (input.attributes || []).slice(0, 2).forEach(function (a) {
+      if (a && parts.join(" ").toLowerCase().indexOf(String(a).toLowerCase()) < 0) parts.push(a);
+    });
+    return clean(parts.join(" ")) || devicePhrase(input);
+  }
+
+  function similarQueries(input) {
+    var phrase = matchPhrase(input);
+    function add(source, label, query, url, why) {
+      return { source: source, label: label, query: query, url: url, why: why, kind: "search" };
+    }
+    return [
+      add("Shopping", "Google Shopping: same / similar product", phrase,
+        "https://www.google.com/search?tbm=shop&q=" + enc(phrase),
+        "Product listings that look like yours — compare photos to confirm the exact model."),
+      add("Shopping", "Temu: find it where it likely came from", phrase,
+        "https://www.temu.com/search_result.html?search_key=" + enc(phrase),
+        "No-name gadgets often trace back to a Temu listing with the real product name."),
+      add("Shopping", "AliExpress: same / similar", phrase,
+        "https://www.aliexpress.com/wholesale?SearchText=" + enc(phrase),
+        "Listings + buyer photos help confirm the model and spare parts."),
+      add("Shopping", "Jumia: buy / compare in Nigeria", phrase,
+        "https://www.jumia.com.ng/catalog/?q=" + enc(phrase),
+        "Local price check — sometimes replacement beats repair."),
+      add("Web", "Identify this: web search", phrase + " what is this model",
+        "https://www.google.com/search?q=" + enc(phrase + " what is this model"),
+        "Identification threads and product pages for the exact item."),
+      add("Web", "Image results to eyeball the match", phrase,
+        "https://www.google.com/search?tbm=isch&q=" + enc(phrase),
+        "Scroll images until one matches your photo — then open its page for the model name.")
+    ];
+  }
+
+  /* Dominant colours from sampled RGB pixels (pure; app feeds canvas
+     samples). Returns [{name, hex, share}] sorted desc. */
+  var COLOUR_NAMES = [
+    ["black", 0, 0, 0], ["white", 245, 245, 245], ["grey", 128, 128, 128],
+    ["silver", 190, 195, 200], ["red", 200, 40, 40], ["orange", 235, 130, 30],
+    ["yellow", 240, 205, 40], ["green", 45, 160, 70], ["teal", 20, 170, 160],
+    ["blue", 40, 90, 210], ["purple", 130, 70, 190], ["pink", 240, 140, 180],
+    ["brown", 130, 85, 50], ["gold", 200, 165, 60]
+  ];
+  function colourName(r, g, b) {
+    var best = "grey", bestD = Infinity;
+    COLOUR_NAMES.forEach(function (c) {
+      var d = (r - c[1]) * (r - c[1]) + (g - c[2]) * (g - c[2]) + (b - c[3]) * (b - c[3]);
+      if (d < bestD) { bestD = d; best = c[0]; }
+    });
+    return best;
+  }
+  function dominantColours(pixels, max) {
+    var counts = {}, total = 0, sums = {};
+    (pixels || []).forEach(function (p) {
+      if (!p || p.length < 3) return;
+      var name = colourName(p[0], p[1], p[2]);
+      counts[name] = (counts[name] || 0) + 1; total++;
+      if (!sums[name]) sums[name] = [0, 0, 0];
+      sums[name][0] += p[0]; sums[name][1] += p[1]; sums[name][2] += p[2];
+    });
+    if (!total) return [];
+    return Object.keys(counts).map(function (name) {
+      var n = counts[name], s = sums[name];
+      function hx(v) { return ("0" + Math.round(v / n).toString(16)).slice(-2); }
+      return { name: name, hex: "#" + hx(s[0]) + hx(s[1]) + hx(s[2]), share: n / total };
+    }).sort(function (a, b) { return b.share - a.share; }).slice(0, max || 3);
+  }
+
+  function imageQualityTips(meta) {
+    meta = meta || {};
+    var tips = [];
+    if (meta.width && meta.height && Math.min(meta.width, meta.height) < 500)
+      tips.push("Photo is small — move closer so the object fills the frame.");
+    if (typeof meta.brightness === "number" && meta.brightness < 0.25)
+      tips.push("Photo looks dark — brighter light helps both AI and Lens.");
+    if (typeof meta.brightness === "number" && meta.brightness > 0.92)
+      tips.push("Photo looks washed out — avoid direct flash glare on the label.");
+    if ((meta.photoCount || 1) < 2)
+      tips.push("Add another angle (back / label side) — up to 4 photos merge into one guess.");
+    tips.push("Plain background, label straight-on and readable beats any filter.");
+    return tips;
+  }
+
   return {
     CATEGORIES: CATEGORIES, SYMPTOMS: SYMPTOMS, SAFETY: SAFETY,
     HIDDEN_FASTENERS: HIDDEN_FASTENERS, DEMO: DEMO,
@@ -234,6 +467,13 @@
     buildQueries: buildQueries, ifixitQuery: ifixitQuery,
     ocrCandidates: ocrCandidates, safetyFor: safetyFor, toolsFor: toolsFor,
     checklistFor: checklistFor, encodePack: encodePack, decodePack: decodePack,
-    clean: clean
+    clean: clean,
+    VISION_MODEL: VISION_MODEL, VISION_LABELS: VISION_LABELS,
+    ATTRIBUTE_LABELS: ATTRIBUTE_LABELS, visionLabelByPrompt: visionLabelByPrompt,
+    mergeVisionResults: mergeVisionResults, pickAttributes: pickAttributes,
+    isPublicImageUrl: isPublicImageUrl, reverseLaunchers: reverseLaunchers,
+    matchPhrase: matchPhrase, similarQueries: similarQueries,
+    colourName: colourName, dominantColours: dominantColours,
+    imageQualityTips: imageQualityTips
   };
 });
