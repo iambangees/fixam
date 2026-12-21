@@ -9,7 +9,22 @@ Born 2026-12-21 from a Temu hand torch that started shaking/flickering,
 with two screws removed and a shell that still wouldn't open.
 
 ## Features
-- Photo capture/upload with rotate + square crop
+- **v2 image intelligence** — on-device CLIP zero-shot identification
+  (Xenova/clip-vit-base-patch32, q8/WASM, ~154 MB one-time download with
+  explicit consent, cached; photo never uploaded by FixAm): 26 device
+  labels + 14 attribute labels, top guesses as tappable chips with
+  confidence, auto-fill category/device, up to 4 angles merged,
+  dominant colours + photo-quality tips ("What FixAm sees")
+- **Reverse image search launchers** — Google Lens / Bing Visual /
+  Yandex / TinEye: copy-or-download prepared photo + open engine to
+  paste/upload (user's explicit tap; FixAm never hosts the photo), or
+  one-tap upload-by-URL when a public image URL is pasted
+- **Same/similar product matching** — Google Shopping, Temu, AliExpress,
+  Jumia + identify-this searches built from detected label + OCR model
+  + colour + attributes; guide queries refined the same way
+- Honest Lens gap, stated in UI: FixAm guesses on-device, it has no
+  web image index; Lens/Bing/Yandex provide the true matching
+- Photo capture/upload with rotate + square crop, multi-angle (max 4)
 - Label OCR (Tesseract.js, lazy-loaded) → model/brand chips, editable
 - 10 categories × 10 symptoms + free text → ranked guide searches
   (YouTube fix/teardown/open-casing angles, iFixit, Google, DuckDuckGo,
@@ -26,9 +41,13 @@ with two screws removed and a shell that still wouldn't open.
 - PWA, custom SVG icons, zero emoji UI, hub footer
 
 ## Tests
-- `node test-unit.js` — 45/45 (query builder, OCR cleanup, checklists, pack)
-- `node test-browser.js` — 27/27 (upload fixture, demo links, iFixit render
-  via intercepted fixture, companion, photo log, history, no-emoji, 360px)
+- `node test-unit.js` — 76/76 (query builder, OCR, vision labels/merge,
+  reverse launchers, similar-product, colours, checklists, pack)
+- `node test-browser.js` — 44/44 (upload + multi-angle, mocked CLIP
+  identify/chips/autofill, reverse launchers, similar links, demo,
+  iFixit render via intercepted fixture, companion, no-emoji, 360px).
+  Real CLIP download not provable from sandbox (CDN unreachable there);
+  model/dtype/size verified against Hugging Face file tree 2026-12-21
 
 ## Publish (owner steps)
 1. Create empty public repo **`fixam`** on GitHub (no README).

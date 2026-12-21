@@ -73,6 +73,96 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("square crop", await page.evaluate(() => {
     const c = document.getElementById("photoCanvas"); return c.width === c.height; }));
 
+  /* ---- v2 image intelligence (mocked classifier) ---- */
+  ok("what FixAm sees panel shows", await page.evaluate(() =>
+    !document.getElementById("visionBox").hidden));
+  ok("dominant colours rendered", await page.$$eval("#visionColours .swatch", els => els.length) >= 1);
+  ok("quality tips rendered", await page.$$eval("#visionTips li", els => els.length) >= 2);
+  ok("reverse launchers 4 engines", await page.$$eval("#reverseList .reverse-btn", els => els.length) === 4);
+  ok("honest Lens limit in UI", await page.$eval("#visionBox", el =>
+    /not Google Lens/.test(el.textContent) && /never/.test(el.textContent)));
+
+  /* second angle -> thumbs */
+  const angle = await page.$("#angleInput");
+  await angle.uploadFile(path.join(__dirname, "test-fixture-torch.png"));
+  await sleep(600);
+  ok("multi-photo 2 angles + thumbs", await page.evaluate(() =>
+    window.__fixam.state.photos.length === 2 &&
+    document.querySelectorAll("#photoThumbs .thumb").length === 2));
+
+  await page.evaluate(() => {
+    window.__opened = [];
+    window.open = (u) => { window.__opened.push(u); return null; };
+    window.__fixamMockClassifier = async (url, labels) => labels.map(l => ({
+      label: l,
+      score: /flashlight torch/.test(l) ? 0.72 :
+             /LED bulb/.test(l) ? 0.55 :
+             /plastic casing/.test(l) ? 0.34 :
+             /smartphone/.test(l) ? 0.12 : 0.01
+    })).sort((a, b) => b.score - a.score);
+  });
+  await page.click("#identifyBtn");
+  await sleep(900);
+  ok("vision guesses rendered", await page.$$eval("#visionGuesses .guess", els => els.length) >= 3);
+  ok("top guess torch with %", await page.$eval("#visionGuesses", el =>
+    /LED torch/.test(el.textContent) && /72%/.test(el.textContent)));
+  ok("attribute chips rendered", await page.$$eval("#visionAttrs .attr-chip", els => els.length) >= 1);
+  ok("auto-fill category torch", await page.evaluate(() =>
+    window.__fixam.state.category === "torch"));
+  ok("auto-fill device from guess", await page.$eval("#deviceInput", el => /torch/i.test(el.value)));
+  await page.evaluate(() => document.getElementById("visionBox").scrollIntoView());
+  await sleep(350);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-vision.png") });
+
+  /* tap second guess chip autofills */
+  await page.evaluate(() => {
+    document.querySelectorAll("#visionGuesses .guess")[1].click();
+  });
+  await sleep(250);
+  ok("guess chip tap autofills device", await page.evaluate(() =>
+    document.getElementById("deviceInput").value.length > 3));
+  /* restore torch device for similar-product assertions */
+  await page.evaluate(() => {
+    document.querySelectorAll("#visionGuesses .guess")[0].click();
+  });
+  await sleep(250);
+
+  /* reverse launcher: landing flow (no public URL) */
+  await page.evaluate(() => {
+    document.querySelectorAll("#reverseList .reverse-btn")[0].click();
+  });
+  await sleep(700);
+  ok("lens launcher opens landing + instruction", await page.evaluate(() =>
+    window.__opened.some(u => u.includes("images.google.com")) &&
+    /camera icon/.test(document.getElementById("reverseStatus").textContent)));
+  /* public URL -> one-tap uploadbyurl */
+  await page.type("#publicUrlInput", "https://example.com/torch.jpg");
+  await sleep(300);
+  ok("public URL makes one-tap launchers", await page.$eval("#reverseList", el =>
+    /one tap/.test(el.textContent)));
+  await page.evaluate(() => {
+    document.querySelectorAll("#reverseList .reverse-btn")[0].click();
+  });
+  await sleep(400);
+  ok("lens uploadbyurl opened encoded", await page.evaluate(() =>
+    window.__opened.some(u => u.startsWith("https://lens.google.com/uploadbyurl?url=") &&
+      decodeURIComponent(u).includes("example.com/torch.jpg"))));
+  await page.evaluate(() => {
+    const i = document.getElementById("publicUrlInput");
+    i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  /* find guides -> similar product section uses vision */
+  await page.click("#findBtn");
+  await sleep(900);
+  ok("similar product links 6", await page.$$eval("#similarList .query", els => els.length) === 6);
+  ok("google shopping + temu similar", await page.evaluate(() =>
+    [...document.querySelectorAll("#similarList .query")].some(a => a.href.includes("tbm=shop")) &&
+    [...document.querySelectorAll("#similarList .query")].some(a => a.href.includes("temu.com"))));
+  await page.evaluate(() => document.getElementById("similarList").scrollIntoView());
+  await sleep(350);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-similar.png") });
+
   /* demo pack */
   await page.click("#demoBtn");
   await sleep(900);

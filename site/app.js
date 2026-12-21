@@ -9,7 +9,9 @@
     .replace(/"/g, "&quot;"); };
 
   var state = { category: "torch", symptom: "", photo: null, rotation: 0,
-                squareCrop: false, lastInput: null, reverseLog: false };
+                squareCrop: false, lastInput: null, reverseLog: false,
+                photos: [], photoIndex: 0, vision: null, visionAttrs: [],
+                selectedAttrs: [], colours: [], ocrModel: "" };
   var checks = {};   // checklist state, persisted
   try { checks = JSON.parse(localStorage.getItem("fixam-checks") || "{}"); } catch (e) {}
 
@@ -84,19 +86,52 @@
     }
     cv.hidden = false; $("photoEmpty").hidden = true; $("photoTools").hidden = false;
   }
-  function loadPhoto(file) {
+  function renderThumbs() {
+    var box = $("photoThumbs");
+    box.hidden = state.photos.length < 2;
+    box.innerHTML = state.photos.map(function (p, i) {
+      return '<button class="thumb' + (i === state.photoIndex ? " sel" : "") +
+        '" data-thumb="' + i + '" aria-label="Photo ' + (i + 1) + ' of ' +
+        state.photos.length + '"><img src="' + p.thumb + '" alt="">' +
+        '<span class="n">' + (i + 1) + "/" + state.photos.length + "</span></button>";
+    }).join("");
+    box.querySelectorAll("[data-thumb]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.photoIndex = +b.dataset.thumb;
+        state.photo = state.photos[state.photoIndex].img;
+        state.rotation = 0; drawPhoto(); renderThumbs(); renderSees();
+      });
+    });
+  }
+  function loadPhoto(file, isAngle) {
     if (!file) return;
+    if (isAngle && state.photos.length >= 4) {
+      toast("Four angles max — that's plenty for one guess."); return;
+    }
     var url = URL.createObjectURL(file), img = new Image();
     img.onload = function () {
+      var tc = document.createElement("canvas");
+      var ts = Math.min(1, 160 / Math.max(img.naturalWidth, img.naturalHeight));
+      tc.width = Math.max(1, img.naturalWidth * ts);
+      tc.height = Math.max(1, img.naturalHeight * ts);
+      tc.getContext("2d").drawImage(img, 0, 0, tc.width, tc.height);
+      var entry = { img: img, thumb: tc.toDataURL("image/jpeg", 0.8) };
+      if (isAngle && state.photos.length) state.photos.push(entry);
+      else state.photos = [entry];
+      state.photoIndex = state.photos.length - 1;
       state.photo = img; state.rotation = 0; state.squareCrop = false;
+      state.vision = null; state.visionAttrs = []; state.selectedAttrs = [];
       $("cropBtn").setAttribute("aria-pressed", "false");
-      drawPhoto(); toast("Photo added. Read the label, or just describe it below.");
+      drawPhoto(); renderThumbs(); renderSees(); renderReverse();
+      toast(isAngle ? "Angle " + state.photos.length + " added. Identify merges all angles."
+                    : "Photo added. Identify with AI, read the label, or describe it below.");
     };
     img.onerror = function () { toast("That file didn't load as a photo. Try another."); };
     img.src = url;
   }
-  $("cameraInput").addEventListener("change", function (e) { loadPhoto(e.target.files[0]); });
-  $("uploadInput").addEventListener("change", function (e) { loadPhoto(e.target.files[0]); });
+  $("cameraInput").addEventListener("change", function (e) { loadPhoto(e.target.files[0]); e.target.value = ""; });
+  $("uploadInput").addEventListener("change", function (e) { loadPhoto(e.target.files[0]); e.target.value = ""; });
+  $("angleInput").addEventListener("change", function (e) { loadPhoto(e.target.files[0], true); e.target.value = ""; });
   $("rotateBtn").addEventListener("click", function () {
     state.rotation = (state.rotation + 90) % 360; drawPhoto();
   });
@@ -106,9 +141,13 @@
     drawPhoto();
   });
   $("photoClear").addEventListener("click", function () {
-    state.photo = null;
+    state.photo = null; state.photos = []; state.photoIndex = 0;
+    state.vision = null; state.visionAttrs = []; state.selectedAttrs = [];
+    state.colours = []; state.ocrModel = "";
     $("photoCanvas").hidden = true; $("photoEmpty").hidden = false;
     $("photoTools").hidden = true; $("ocrBox").hidden = true;
+    $("visionBox").hidden = true; $("reverseBox").hidden = true;
+    renderThumbs();
     $("cameraInput").value = ""; $("uploadInput").value = "";
   });
 
@@ -152,8 +191,10 @@
       $("ocrChips").innerHTML = chips.length ? chips.map(function (t) {
         return '<button class="chip" data-ocr="' + esc(t) + '">' + esc(t) + "</button>";
       }).join("") : '<span class="muted">No model-like text spotted — edit below or type the name yourself.</span>';
+      if (cand.models.length) state.ocrModel = cand.models[0];
       document.querySelectorAll("[data-ocr]").forEach(function (b) {
         b.addEventListener("click", function () {
+          state.ocrModel = b.dataset.ocr;
           var cur = $("deviceInput").value.trim();
           $("deviceInput").value = cur ? cur + " " + b.dataset.ocr : b.dataset.ocr;
           toast("Added “" + b.dataset.ocr + "” to device name.");
@@ -164,15 +205,253 @@
     });
   });
 
+  /* ---------- v2: what FixAm sees (colours, quality, CLIP) ---------- */
+  function sampleColours() {
+    if (!state.photo) { state.colours = []; return { brightness: null }; }
+    var cv = document.createElement("canvas"); cv.width = 48; cv.height = 48;
+    var ctx = cv.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(state.photo, 0, 0, 48, 48);
+    var data;
+    try { data = ctx.getImageData(0, 0, 48, 48).data; } catch (e) { return { brightness: null }; }
+    var pixels = [], bright = 0, n = 0;
+    for (var i = 0; i < data.length; i += 16) {
+      pixels.push([data[i], data[i + 1], data[i + 2]]);
+      bright += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255; n++;
+    }
+    state.colours = C.dominantColours(pixels, 3);
+    return { brightness: n ? bright / n : null };
+  }
+  function renderSees() {
+    if (!state.photo) { $("visionBox").hidden = true; return; }
+    $("visionBox").hidden = false;
+    var meta = sampleColours();
+    var img = state.photo;
+    $("visionColours").innerHTML = state.colours.length ?
+      '<div class="colours"><span class="muted">' + I.icon("palette", 15) + " Colours:</span>" +
+      state.colours.map(function (c) {
+        return '<span class="swatch"><i style="background:' + esc(c.hex) + '"></i>' +
+          esc(c.name) + " " + Math.round(c.share * 100) + "%</span>";
+      }).join("") + "</div>" : "";
+    $("visionTips").innerHTML = C.imageQualityTips({
+      width: img.naturalWidth, height: img.naturalHeight,
+      brightness: meta.brightness, photoCount: state.photos.length
+    }).map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("");
+    if (!state.vision) {
+      $("visionStatus").textContent = state.photos.length + " photo" +
+        (state.photos.length > 1 ? "s" : "") + " ready — tap Identify with AI.";
+      $("visionGuesses").innerHTML = ""; $("visionAttrs").innerHTML = "";
+    }
+  }
+
+  var classifierPromise = null;
+  function loadClassifier() {
+    if (window.__fixamMockClassifier) return Promise.resolve(window.__fixamMockClassifier);
+    if (classifierPromise) return classifierPromise;
+    classifierPromise = (async function () {
+      var tf = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2");
+      if (tf.env) tf.env.allowLocalModels = false;
+      var seen = {};
+      return tf.pipeline(C.VISION_MODEL.task, C.VISION_MODEL.id, {
+        dtype: C.VISION_MODEL.dtype, device: C.VISION_MODEL.device,
+        progress_callback: function (p) {
+          if (p && p.file && p.total) seen[p.file] = { loaded: p.loaded || 0, total: p.total };
+          var loaded = 0, total = 0;
+          Object.keys(seen).forEach(function (k) { loaded += seen[k].loaded; total += seen[k].total; });
+          if (total > 0) {
+            var pct = Math.min(100, Math.round(loaded / total * 100));
+            $("visionProgress").style.width = pct + "%";
+            $("visionStatus").textContent = "Downloading AI model… " + pct +
+              "% (one time, then cached)";
+          }
+        }
+      });
+    })();
+    classifierPromise.catch(function () { classifierPromise = null; });
+    return classifierPromise;
+  }
+  function photoDataUrl(entry) {
+    var img = entry.img, cv = document.createElement("canvas");
+    var s = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight));
+    cv.width = Math.max(1, Math.round(img.naturalWidth * s));
+    cv.height = Math.max(1, Math.round(img.naturalHeight * s));
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    return cv.toDataURL("image/jpeg", 0.88);
+  }
+  function applyGuess(g) {
+    if (!g) return;
+    if (g.category) { state.category = g.category; renderPickers(); renderCompanion(); }
+    if (g.device && !$("deviceInput").value.trim()) $("deviceInput").value = g.device;
+    else if (g.device) $("deviceInput").value = g.device;
+    toast("Using guess: " + g.label + ". Check it, then find guides.");
+  }
+  function renderVision() {
+    var guesses = (state.vision || []).slice(0, 5);
+    $("visionGuesses").innerHTML = guesses.length ?
+      '<p class="field-label">Best guesses — tap to use</p>' + guesses.map(function (g, i) {
+        return '<button class="guess' + (i === 0 ? " top" : "") + '" data-guess="' + i + '">' +
+          "<span>" + esc(g.label) + '</span><span class="bar"><i style="width:' +
+          Math.max(2, Math.round(g.score * 100)) + '%"></i></span>' +
+          '<span class="pct">' + Math.round(g.score * 100) + "%</span></button>";
+      }).join("") : "";
+    document.querySelectorAll("[data-guess]").forEach(function (b) {
+      b.addEventListener("click", function () { applyGuess(guesses[+b.dataset.guess]); });
+    });
+    var attrs = C.pickAttributes(state.visionAttrs || [], 4);
+    $("visionAttrs").innerHTML = attrs.length ?
+      '<p class="field-label">Details spotted — tap to add to search</p><div class="chips">' +
+      attrs.map(function (a) {
+        var on = state.selectedAttrs.indexOf(a.query) >= 0;
+        return '<button class="chip attr-chip" data-attr="' + esc(a.query) +
+          '" aria-pressed="' + on + '">' + esc(a.label) + " " +
+          Math.round(a.score * 100) + "%</button>";
+      }).join("") + "</div>" : "";
+    document.querySelectorAll("[data-attr]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var q = b.dataset.attr, idx = state.selectedAttrs.indexOf(q);
+        if (idx >= 0) state.selectedAttrs.splice(idx, 1);
+        else state.selectedAttrs.push(q);
+        renderVision();
+      });
+    });
+  }
+  async function runIdentify() {
+    if (!state.photos.length) return;
+    $("visionConsent").hidden = true;
+    $("visionProgressWrap").hidden = false;
+    $("visionProgress").style.width = "4%";
+    $("visionStatus").textContent = "Loading AI model…";
+    try {
+      var classifier = await loadClassifier();
+      try { localStorage.setItem("fixam-vision-consent", "1"); } catch (e) {}
+      var catPrompts = C.VISION_LABELS.map(function (l) { return l.prompt; });
+      var attrPrompts = C.ATTRIBUTE_LABELS.map(function (l) { return l.prompt; });
+      var perPhoto = [], perPhotoAttr = [];
+      for (var i = 0; i < state.photos.length; i++) {
+        $("visionStatus").textContent = "Looking at photo " + (i + 1) + " of " +
+          state.photos.length + "…";
+        var url = photoDataUrl(state.photos[i]);
+        perPhoto.push(await classifier(url, catPrompts));
+        perPhotoAttr.push(await classifier(url, attrPrompts));
+      }
+      state.vision = C.mergeVisionResults(perPhoto, "category");
+      state.visionAttrs = C.mergeVisionResults(perPhotoAttr, "attribute");
+      state.selectedAttrs = C.pickAttributes(state.visionAttrs, 2)
+        .map(function (a) { return a.query; });
+      $("visionProgress").style.width = "100%";
+      var top = state.vision[0];
+      $("visionStatus").textContent = top ?
+        "Top guess: " + top.label + " (" + Math.round(top.score * 100) +
+        "%). Guesses, not certainty — tap the right one." : "No clear guess.";
+      renderVision();
+      if (top && top.score >= 0.3) {
+        if (top.category) { state.category = top.category; renderPickers(); renderCompanion(); }
+        if (top.device && !$("deviceInput").value.trim()) $("deviceInput").value = top.device;
+      }
+      toast("Identification done on this phone. Now find guides.");
+    } catch (err) {
+      $("visionStatus").textContent = "AI model couldn't load or run (network, storage or weak phone). " +
+        "No wahala — OCR, reverse search and manual description still work fully.";
+    } finally {
+      setTimeout(function () { $("visionProgressWrap").hidden = true; }, 700);
+    }
+  }
+  $("identifyBtn").addEventListener("click", function () {
+    if (!state.photos.length) return;
+    $("visionBox").hidden = false;
+    var consented = false;
+    try { consented = localStorage.getItem("fixam-vision-consent") === "1"; } catch (e) {}
+    if (consented || window.__fixamMockClassifier) { runIdentify(); return; }
+    $("visionConsentText").textContent = C.VISION_MODEL.note +
+      " Model: CLIP ViT-B/32 (q8, WASM). Declining changes nothing else in FixAm.";
+    $("visionConsent").hidden = false;
+    $("visionBox").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  $("visionYes").addEventListener("click", runIdentify);
+  $("visionNo").addEventListener("click", function () {
+    $("visionConsent").hidden = true;
+    $("visionStatus").textContent = "Skipped. Reverse search + description still get you Lens-level matching.";
+  });
+
+  /* ---------- reverse image search launchers ---------- */
+  function preparedBlob() {
+    return new Promise(function (resolve) {
+      $("photoCanvas").toBlob(function (b) { resolve(b); }, "image/jpeg", 0.9);
+    });
+  }
+  async function launchReverse(engine) {
+    var status = $("reverseStatus");
+    if (engine.byUrl) {
+      status.textContent = "Opening " + engine.name + " with your public image URL…";
+      window.open(engine.byUrl, "_blank", "noopener");
+      return;
+    }
+    if (!state.photo) { toast("Add a photo first."); return; }
+    var copied = false, downloaded = false;
+    try {
+      var blob = await preparedBlob();
+      if (blob && navigator.clipboard && window.ClipboardItem) {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "image/jpeg": blob })]);
+          copied = true;
+        } catch (e) { /* clipboard image unsupported — download instead */ }
+      }
+      if (!copied && blob) {
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "fixam-photo.jpg";
+        document.body.appendChild(a); a.click(); a.remove();
+        downloaded = true;
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      }
+    } catch (e) { /* still open engine with instruction */ }
+    status.textContent = engine.name + ": " + engine.instruction +
+      (copied ? " Your photo is copied — paste it there." :
+       downloaded ? " Your prepared photo downloaded as fixam-photo.jpg — upload it there." :
+       " Upload your photo there.");
+    window.open(engine.landing, "_blank", "noopener");
+  }
+  function renderReverse() {
+    if (!state.photo && !$("publicUrlInput").value.trim()) {
+      $("reverseBox").hidden = true; return;
+    }
+    $("reverseBox").hidden = false;
+    var engines = C.reverseLaunchers($("publicUrlInput").value);
+    $("reverseList").innerHTML = engines.map(function (e, i) {
+      return '<button class="reverse-btn" data-reverse="' + i + '">' +
+        '<span class="qicon">' + I.icon("images", 19) + "</span><span><h4>" +
+        esc(e.name) + (e.byUrl ? " — one tap" : "") + "</h4><p>" + esc(e.strength) +
+        "</p></span>" + '<span class="ext">' + I.icon("external", 16) + "</span></button>";
+    }).join("");
+    document.querySelectorAll("[data-reverse]").forEach(function (b) {
+      b.addEventListener("click", function () { launchReverse(engines[+b.dataset.reverse]); });
+    });
+  }
+  $("publicUrlInput").addEventListener("input", renderReverse);
+
   /* ---------- guide finder ---------- */
   function currentInput() {
+    var top = state.vision && state.vision[0];
     return { device: $("deviceInput").value, category: state.category,
-             symptom: state.symptom, details: $("detailsInput").value };
+             symptom: state.symptom, details: $("detailsInput").value,
+             visionLabel: top ? top.label : "",
+             visionDevice: top ? top.device : "",
+             attributes: state.selectedAttrs.slice(),
+             ocrModel: state.ocrModel,
+             colour: state.colours.length && state.colours[0].share > 0.35 ?
+               state.colours[0].name : "" };
   }
   var SOURCE_ICON = { YouTube: "play", iFixit: "book", Web: "globe",
-                      Manuals: "note", Parts: "cart" };
+                      Manuals: "note", Parts: "cart", Shopping: "cart" };
 
+  function queryCard(q) {
+    return '<a class="query" href="' + esc(q.url) + '" target="_blank" rel="noopener">' +
+      '<span class="qicon">' + I.icon(SOURCE_ICON[q.source] || "search", 19) + "</span>" +
+      "<span><h4>" + esc(q.label) + "</h4><p>" + esc(q.why) + "</p>" +
+      '<p class="qtext">' + esc(q.source) + " search: “" + esc(q.query) + "”</p></span>" +
+      '<span class="ext">' + I.icon("external", 16) + "</span></a>";
+  }
   function renderQueries(input) {
+    $("similarList").innerHTML = C.similarQueries(input).map(queryCard).join("");
     $("queryList").innerHTML = C.buildQueries(input).map(function (q) {
       return '<a class="query" href="' + esc(q.url) + '" target="_blank" rel="noopener">' +
         '<span class="qicon">' + I.icon(SOURCE_ICON[q.source] || "search", 19) + "</span>" +
@@ -466,5 +745,7 @@
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
     navigator.serviceWorker.register("sw.js").catch(function () {});
   }
-  window.__fixam = { state: state, findGuides: findGuides, currentInput: currentInput };
+  window.__fixam = { state: state, findGuides: findGuides, currentInput: currentInput,
+                     runIdentify: runIdentify, renderReverse: renderReverse,
+                     renderSees: renderSees };
 })();

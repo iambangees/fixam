@@ -80,5 +80,84 @@ ok("bad pack null", C.decodePack("!!!notbase64!!!") === null);
 /* demo integrity */
 ok("demo is torch flicker", C.DEMO.category === "torch" && C.DEMO.symptom === "flicker");
 
+/* ---- v2 image intelligence ---- */
+ok("vision labels rich set >= 24", C.VISION_LABELS.length >= 24);
+ok("vision labels map to real categories",
+  C.VISION_LABELS.every(l => C.CATEGORIES.some(c => c.id === l.category)));
+ok("attribute labels >= 12", C.ATTRIBUTE_LABELS.length >= 12);
+ok("model consent size honest ~154MB", C.VISION_MODEL.downloadMB === 154 &&
+  /154 MB/.test(C.VISION_MODEL.note) && /never uploaded/.test(C.VISION_MODEL.note));
+ok("model id clip q8 wasm", C.VISION_MODEL.id === "Xenova/clip-vit-base-patch32" &&
+  C.VISION_MODEL.dtype === "q8" && C.VISION_MODEL.device === "wasm");
+
+const torchPrompt = C.VISION_LABELS.find(l => l.id === "torch").prompt;
+const phonePrompt = C.VISION_LABELS.find(l => l.id === "phone").prompt;
+const merged = C.mergeVisionResults([
+  [{ label: torchPrompt, score: 0.8 }, { label: phonePrompt, score: 0.1 }],
+  [{ label: torchPrompt, score: 0.6 }, { label: phonePrompt, score: 0.3 }],
+  [{ label: "not a real prompt", score: 0.99 }]
+], "category");
+ok("merge averages angles, torch top", merged[0].id === "torch" &&
+  Math.abs(merged[0].score - 1.4 / 3) < 0.001, JSON.stringify(merged[0]));
+ok("merge keeps best + category + device", merged[0].best === 0.8 &&
+  merged[0].category === "torch" && /torch/.test(merged[0].device));
+ok("merge ignores unknown labels", merged.length === 2);
+ok("merge empty safe", C.mergeVisionResults([], "category").length === 0);
+
+const attrMerged = C.mergeVisionResults([[
+  { label: C.ATTRIBUTE_LABELS.find(a => a.id === "led").prompt, score: 0.5 },
+  { label: C.ATTRIBUTE_LABELS.find(a => a.id === "plastic").prompt, score: 0.3 },
+  { label: C.ATTRIBUTE_LABELS.find(a => a.id === "rust").prompt, score: 0.02 }
+]], "attribute");
+const picked = C.pickAttributes(attrMerged, 4);
+ok("pickAttributes keeps strong, drops weak",
+  picked.some(a => a.id === "led") && picked.some(a => a.id === "plastic") &&
+  !picked.some(a => a.id === "rust"), JSON.stringify(picked));
+
+ok("public url https ok", C.isPublicImageUrl("https://example.com/a.jpg"));
+ok("public url rejects blob/data/local",
+  !C.isPublicImageUrl("blob:https://x/1") && !C.isPublicImageUrl("data:image/png;base64,xx") &&
+  !C.isPublicImageUrl("http://localhost:8080/a.jpg") && !C.isPublicImageUrl(""));
+const launch = C.reverseLaunchers("https://example.com/torch photo.jpg");
+ok("4 reverse engines", launch.length === 4);
+ok("lens uploadbyurl encoded", launch[0].byUrl ===
+  "https://lens.google.com/uploadbyurl?url=" + encodeURIComponent("https://example.com/torch photo.jpg"));
+ok("bing searchbyimage imgurl", launch[1].byUrl.includes("bing.com/images/searchbyimage?cbir=sbi&imgurl="));
+ok("yandex imageview url", launch[2].byUrl.includes("yandex.com/images/search?rpt=imageview&url="));
+ok("tineye search url", launch[3].byUrl.includes("tineye.com/search?url="));
+const launchNoUrl = C.reverseLaunchers("");
+ok("no public url -> landing only, no fake byUrl",
+  launchNoUrl.every(e => e.byUrl === null && e.landing.startsWith("https://")));
+ok("launchers carry paste/upload instruction",
+  launchNoUrl.every(e => e.instruction.length > 20));
+
+const sim = C.similarQueries({ device: "", category: "torch", visionLabel: "LED torch / flashlight",
+  ocrModel: "SS-1042", colour: "black", attributes: ["LED", "plastic casing"] });
+ok("similar queries 6", sim.length === 6);
+ok("google shopping link", sim.some(q => q.url.includes("google.com/search?tbm=shop")));
+ok("temu link", sim.some(q => q.url.includes("temu.com/search_result.html")));
+ok("match phrase uses ocr+colour+attrs",
+  /SS-1042/.test(sim[0].query) && /black/.test(sim[0].query) && /LED/.test(sim[0].query),
+  sim[0].query);
+ok("similar all https encoded", sim.every(q => q.url.startsWith("https://") && !/\s/.test(q.url)));
+
+const upgraded = C.buildQueries({ device: "", category: "other", symptom: "wontopen",
+  visionDevice: "LED hand torch flashlight", attributes: ["plastic casing", "screws"] });
+ok("vision device fills query gap", /LED hand torch/.test(upgraded[0].query));
+ok("attributes refine teardown query",
+  upgraded.some(q => /plastic casing/.test(q.query) && /teardown/.test(q.query)));
+
+const cols = C.dominantColours(
+  Array(70).fill([10, 10, 10]).concat(Array(30).fill([220, 40, 40])), 3);
+ok("dominant colour black first", cols[0].name === "black" && cols[0].share > 0.6);
+ok("colour hex present", /^#[0-9a-f]{6}$/.test(cols[0].hex));
+ok("colours empty safe", C.dominantColours([], 3).length === 0);
+ok("colourName red", C.colourName(230, 30, 30) === "red");
+
+const tips = C.imageQualityTips({ width: 320, height: 240, brightness: 0.1, photoCount: 1 });
+ok("quality tips small+dark+angle", tips.length >= 4 &&
+  tips.some(t => /closer/.test(t)) && tips.some(t => /dark/.test(t)) &&
+  tips.some(t => /another angle/.test(t)));
+
 console.log("\n" + pass + "/" + (pass + fail) + " unit tests passed");
 process.exit(fail ? 1 : 0);
