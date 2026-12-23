@@ -122,6 +122,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("reverse launchers 4 engines", await page.$$eval("#reverseList .reverse-btn", els => els.length) === 4);
   ok("honest Lens limit in UI", await page.$eval("#visionBox", el =>
     /not Google Lens/.test(el.textContent) && /never/.test(el.textContent)));
+  /* 23 Dec rotation: ranked iFixit guides + sort options */
+  ok("guide sort chips show", await page.evaluate(() =>
+    !document.getElementById("guideSort").hidden &&
+    document.querySelectorAll(".sort-chip").length === 3));
+  ok("match reason badge on guides", await page.$eval("#ifixitBox", el =>
+    /Matches:/.test(el.textContent)));
+  await page.evaluate(() => document.querySelector('[data-sort="easiest"]').click());
+  await sleep(200);
+  ok("easiest sort puts Very easy first", await page.$eval("#ifixitBox .guide-card", el =>
+    /Very easy/.test(el.textContent)));
+  await page.evaluate(() => document.querySelector('[data-sort="best"]').click());
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-guides.png") });
 
   /* second angle -> thumbs */
   const angle = await page.$("#angleInput");

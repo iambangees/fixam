@@ -98,6 +98,8 @@ textarea,input[type=text]{width:100%;padding:12px 14px;border-radius:12px;
 .badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
 .badge{font-size:11.5px;padding:2.5px 8px;border-radius:999px;background:#33250e;
   color:var(--amber2);border:1px solid #55432a;display:inline-flex;gap:4px;align-items:center}
+.badge.match{background:#2a1a3a;color:#d8b4fe;border-color:#4c2a6b}
+.sort-chip.active{background:#14564d;color:#fff;border-color:#1d7a6c}
 .badge.teal{background:#0f2b27;color:var(--teal);border-color:#14564d}
 .query-list{display:grid;gap:10px}
 .query{display:flex;gap:12px;align-items:flex-start;padding:13px 14px;border:1px solid var(--line);

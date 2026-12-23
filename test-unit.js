@@ -189,5 +189,22 @@ ok("quality tips small+dark+angle", tips.length >= 4 &&
   tips.some(t => /closer/.test(t)) && tips.some(t => /dark/.test(t)) &&
   tips.some(t => /another angle/.test(t)));
 
+
+/* 23 Dec rotation: guide ranking/dedupe/sort */
+const guides = [
+  { title: "Anker Flashlight Teardown", url: "https://www.ifixit.com/Guide/a/1", difficulty: "Moderate", time_required_max: 1800, summary: "Inside look" },
+  { title: "Fixing Flickering LED Flashlight Contacts", url: "https://www.ifixit.com/Guide/b/2", difficulty: "Easy", time_required_max: 900, summary: "Corroded contacts cause flickering" },
+  { title: "Fixing Flickering LED Flashlight Contacts", url: "https://www.ifixit.com/Guide/b/2?x=1", difficulty: "Easy" },
+  { title: "Unrelated Phone Screen", url: "https://www.ifixit.com/Guide/c/3", difficulty: "Very easy", time_required_max: 300 }
+];
+const ranked = C.rankGuides(guides, { device: "LED flashlight", category: "torch", symptom: "flicker" });
+ok("rank: symptom match first", /Flickering/.test(ranked[0].guide.title));
+ok("rank: dedupes url+title", ranked.length === 3);
+ok("rank: reasons explained", ranked[0].reasons.length > 0);
+ok("rank easiest first", /Phone Screen/.test(C.rankGuides(guides, {symptom:"flicker"}, "easiest")[0].guide.title));
+ok("rank quickest first", /Phone Screen/.test(C.rankGuides(guides, {symptom:"flicker"}, "quickest")[0].guide.title));
+ok("rank empty safe", C.rankGuides([], {}).length === 0 && C.rankGuides(null).length === 0);
+ok("dedupeQueries", C.dedupeQueries([{url:"https://a.com/x?q=1"},{url:"https://a.com/x?q=2"},{url:"https://a.com/x?q=1"}]).length === 2);
+
 console.log("\n" + pass + "/" + (pass + fail) + " unit tests passed");
 process.exit(fail ? 1 : 0);

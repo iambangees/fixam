@@ -46,6 +46,7 @@
     note: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h6M9 16h6"/>',
     home: '<path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/>',
     heart: '<path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7z"/>',
+    target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2"/>',
     gauge: '<path d="M4 19a9 9 0 1 1 16 0"/><path d="M12 15l4.5-5"/><circle cx="12" cy="15" r="1.4"/>',
     tag: '<path d="M3.5 12V4.5A1 1 0 0 1 4.5 3.5H12l8.5 8.5-7.5 7.5L3.5 12z"/><circle cx="8" cy="8" r="1.6"/>',
     eye: '<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3.2"/>',

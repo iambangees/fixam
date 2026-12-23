@@ -1,7 +1,7 @@
 /* FixAm SW v4 — network-first for page + code so upgrades land on the
    next load and HTML/JS can never mismatch from cache. Cache is only
    an offline fallback. Icons cache-first (they never change meaning). */
-var CACHE = "fixam-v4";
+var CACHE = "fixam-v5";
 var ASSETS = ["./", "index.html", "style.css?v=4", "app.js?v=4", "core.js?v=4",
   "icons.js?v=4", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", function (e) {
