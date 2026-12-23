@@ -12,7 +12,7 @@
 <meta property="og:title" content="FixAm — find the guide, fix it yourself">
 <meta property="og:description" content="Photo + symptom in, real repair guides out. iFixit, YouTube teardowns, manuals, parts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div class="bg" aria-hidden="true"><div class="glow g1"></div><div class="glow g2"></div></div>
@@ -133,6 +133,12 @@
     <div id="safetyBox"></div>
     <div class="card">
       <h3><span data-icon="book" data-size="18"></span> Live iFixit guides</h3>
+      <p class="hint">Ranked for your symptom — match reasons shown. Difficulty &amp; time are iFixit's own, where they state them.</p>
+      <div class="chips" id="guideSort" hidden>
+        <button class="chip sort-chip active" data-sort="best">Best match</button>
+        <button class="chip sort-chip" data-sort="easiest">Easiest first</button>
+        <button class="chip sort-chip" data-sort="quickest">Quickest first</button>
+      </div>
       <div id="ifixitBox"><p class="muted">Searching iFixit…</p></div>
     </div>
     <div class="card">
@@ -198,9 +204,9 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=4"></script>
-<script src="icons.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="core.js?v=5"></script>
+<script src="icons.js?v=5"></script>
+<script src="app.js?v=5"></script>
 <script>
 /* Self-heal watchdog: if the app didn't boot (stale/mismatched cache),
    offer one tap to clear caches + service worker and reload fresh. */

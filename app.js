@@ -566,8 +566,8 @@
       '<span class="ext">' + I.icon("external", 16) + "</span></a>";
   }
   function renderQueries(input) {
-    $("similarList").innerHTML = C.similarQueries(input).map(queryCard).join("");
-    $("queryList").innerHTML = C.buildQueries(input).map(function (q) {
+    $("similarList").innerHTML = C.dedupeQueries(C.similarQueries(input)).map(queryCard).join("");
+    $("queryList").innerHTML = C.dedupeQueries(C.buildQueries(input)).map(function (q) {
       return '<a class="query" href="' + esc(q.url) + '" target="_blank" rel="noopener">' +
         '<span class="qicon">' + I.icon(SOURCE_ICON[q.source] || "search", 19) + "</span>" +
         "<span><h4>" + esc(q.label) + '</h4><p>' + esc(q.why) + "</p>" +
@@ -588,13 +588,51 @@
     if (sec < 3600) return Math.round(sec / 60) + " min";
     return (Math.round(sec / 360) / 10) + " hrs";
   }
+  var guideState = { results: [], input: null, sort: "best" };
+  function renderGuides() {
+    var box = $("ifixitBox");
+    var ranked = C.rankGuides(guideState.results, guideState.input, guideState.sort);
+    var sortRow = $("guideSort");
+    if (sortRow) sortRow.hidden = ranked.length < 2;
+    if (!ranked.length) return;
+    box.innerHTML = ranked.map(function (r) {
+      var g = r.guide;
+      var img = g.image && (g.image.thumbnail || g.image["140x105"]);
+      var time = "";
+      if (g.time_required_min && g.time_required_max && g.time_required_min !== g.time_required_max)
+        time = fmtTime(g.time_required_min) + "–" + fmtTime(g.time_required_max);
+      else if (g.time_required_max) time = fmtTime(g.time_required_max);
+      return '<a class="guide-card" href="' + esc(g.url) + '" target="_blank" rel="noopener">' +
+        (img ? '<img src="' + esc(img) + '" alt="" loading="lazy">' : "") +
+        "<span><h4>" + esc(g.title) + "</h4>" +
+        (g.summary ? "<p>" + esc(g.summary) + "</p>" : "") +
+        '<span class="badges">' +
+        (r.reasons.length ? '<span class="badge match">' + I.icon("target", 12) +
+          "Matches: " + esc(r.reasons.join(", ")) + "</span>" : "") +
+        (g.difficulty ? '<span class="badge">' + I.icon("gauge", 12) + esc(g.difficulty) + "</span>" : "") +
+        (time ? '<span class="badge">' + I.icon("clock", 12) + esc(time) + "</span>" : "") +
+        (g.category ? '<span class="badge">' + esc(g.category) + "</span>" : "") +
+        '<span class="badge teal">Real guide on iFixit</span></span></span></a>';
+    }).join("");
+  }
+  document.querySelectorAll(".sort-chip").forEach(function (b) {
+    b.addEventListener("click", function () {
+      guideState.sort = b.dataset.sort;
+      document.querySelectorAll(".sort-chip").forEach(function (x) {
+        x.classList.toggle("active", x === b);
+      });
+      renderGuides();
+    });
+  });
   function fetchIFixit(input) {
     var q = C.ifixitQuery(input), box = $("ifixitBox");
+    guideState.input = input; guideState.results = [];
+    var sortRow = $("guideSort"); if (sortRow) sortRow.hidden = true;
     box.innerHTML = '<p class="muted">Searching iFixit for “' + esc(q) + '”…</p>';
     var ctrl = ("AbortController" in window) ? new AbortController() : null;
     var timer = ctrl && setTimeout(function () { ctrl.abort(); }, 9000);
     fetch("https://www.ifixit.com/api/2.0/search/" + encodeURIComponent(q) +
-          "?filter=guide&limit=8", ctrl ? { signal: ctrl.signal } : {})
+          "?filter=guide&limit=12", ctrl ? { signal: ctrl.signal } : {})
       .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
       .then(function (data) {
         clearTimeout(timer);
@@ -604,17 +642,8 @@
             '” yet — the YouTube teardowns below are your best bet for no-name gadgets.</p>';
           return;
         }
-        box.innerHTML = results.map(function (g) {
-          var img = g.image && (g.image.thumbnail || g.image["140x105"]);
-          return '<a class="guide-card" href="' + esc(g.url) + '" target="_blank" rel="noopener">' +
-            (img ? '<img src="' + esc(img) + '" alt="" loading="lazy">' : "") +
-            "<span><h4>" + esc(g.title) + "</h4>" +
-            (g.summary ? "<p>" + esc(g.summary) + "</p>" : "") +
-            '<span class="badges">' +
-            (g.difficulty ? '<span class="badge">' + I.icon("gauge", 12) + esc(g.difficulty) + "</span>" : "") +
-            (g.time_required_max ? '<span class="badge">' + I.icon("clock", 12) + fmtTime(g.time_required_max) + "</span>" : "") +
-            '<span class="badge teal">Real guide on iFixit</span></span></span></a>';
-        }).join("");
+        guideState.results = results;
+        renderGuides();
       })
       .catch(function () {
         clearTimeout(timer);

@@ -156,6 +156,75 @@
     return dev.split(" ").slice(0, 5).join(" ");
   }
 
+
+  /* ---------- guide ranking (23 Dec rotation Day 1) ----------
+     Rank live iFixit results by how well they match THIS symptom +
+     device, dedupe repeats. Only fields the source states are used
+     (title/summary/category/difficulty/time) — nothing invented.
+     Match reasons are shown so ranking is explainable, not magic. */
+  var SYMPTOM_TERMS = {
+    dead: ["not turning on","won't turn on","wont turn on","no power","dead","power"],
+    flicker: ["flicker","loose connection","corroded","contacts","intermittent"],
+    wontopen: ["teardown","disassembly","opening","open","casing"],
+    broken: ["broken","replacement","replace","cracked"],
+    battery: ["battery","corroded","contacts","holder"],
+    charging: ["charging","charge port","usb","connector"],
+    noise: ["noise","rattling","fan","bearing"],
+    water: ["water","liquid","corrosion","drying"],
+    button: ["button","switch","keypad"],
+    learn: ["teardown","how it works","inside","assembly"]
+  };
+  var DIFF_RANK = { "very easy":0, "easy":1, "moderate":2, "difficult":3, "very difficult":4 };
+  function normKey(u){ return String(u||"").toLowerCase().replace(/[?#].*$/,"").replace(/\/$/,""); }
+  function rankGuides(results, input, sort) {
+    input = input || {};
+    var seenUrl={}, seenTitle={}, out=[];
+    var terms = (SYMPTOM_TERMS[input.symptom]||[]).slice();
+    var devTokens = devicePhrase(input).toLowerCase().split(/[^a-z0-9]+/)
+      .filter(function(t){ return t.length>2 && ["the","and","for"].indexOf(t)<0; });
+    (results||[]).forEach(function(g, idx){
+      if (!g || !g.url || !g.title) return;
+      var uk=normKey(g.url), tk=clean(g.title).toLowerCase();
+      if (seenUrl[uk] || seenTitle[tk]) return;
+      seenUrl[uk]=1; seenTitle[tk]=1;
+      var title=g.title.toLowerCase(),
+          body=((g.summary||"")+" "+(g.category||"")+" "+(g.subject||"")).toLowerCase(),
+          score=0, reasons=[];
+      terms.forEach(function(t){
+        if (title.indexOf(t)>=0){ score+=6; if(reasons.length<3) reasons.push(t); }
+        else if (body.indexOf(t)>=0){ score+=3; if(reasons.length<3) reasons.push(t); }
+      });
+      var devHits=0;
+      devTokens.forEach(function(t){
+        if (title.indexOf(t)>=0){ score+=2; devHits++; }
+        else if (body.indexOf(t)>=0) score+=1;
+      });
+      if (devHits && reasons.length<3) reasons.push("your device");
+      var diff = DIFF_RANK[String(g.difficulty||"").toLowerCase()];
+      if (diff===0||diff===1) score+=1; else if (diff>=3) score-=1;
+      if (g.summary) score+=0.5;
+      if (g.time_required_max) score+=0.5;
+      out.push({ guide:g, score:score, reasons:reasons, idx:idx,
+                 diffRank:(diff===undefined?99:diff),
+                 timeMax:(g.time_required_max||Infinity) });
+    });
+    out.sort(function(a,b){
+      if (sort==="easiest") return a.diffRank-b.diffRank || b.score-a.score || a.idx-b.idx;
+      if (sort==="quickest") return a.timeMax-b.timeMax || b.score-a.score || a.idx-b.idx;
+      return b.score-a.score || a.idx-b.idx;
+    });
+    return out;
+  }
+  /* Dedupe search cards that would open the same place twice. */
+  function dedupeQueries(list){
+    var seen={}, out=[];
+    (list||[]).forEach(function(q){
+      var k=String((q && q.url)||"").toLowerCase().replace(/\/$/,""); /* keep query: searches differ by it */
+      if (!k || seen[k]) return; seen[k]=1; out.push(q);
+    });
+    return out;
+  }
+
   /* OCR cleanup: pull likely model/brand tokens out of raw label text.
      Model-like = contains a digit, or is a capitalised word 3+ chars. */
   function ocrCandidates(raw) {
@@ -592,6 +661,7 @@
     HIDDEN_FASTENERS: HIDDEN_FASTENERS, DEMO: DEMO,
     catById: catById, symById: symById, devicePhrase: devicePhrase,
     buildQueries: buildQueries, ifixitQuery: ifixitQuery,
+    rankGuides: rankGuides, dedupeQueries: dedupeQueries, SYMPTOM_TERMS: SYMPTOM_TERMS,
     ocrCandidates: ocrCandidates, safetyFor: safetyFor, toolsFor: toolsFor,
     checklistFor: checklistFor, encodePack: encodePack, decodePack: decodePack,
     clean: clean,
