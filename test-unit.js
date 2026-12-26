@@ -8,7 +8,7 @@ function ok(name, cond, extra) {
 
 /* categories & symptoms */
 ok("10 categories", C.CATEGORIES.length === 10);
-ok("10 symptoms", C.SYMPTOMS.length === 10);
+ok("16 symptoms", C.SYMPTOMS.length === 16);
 ok("torch category keywords", /flashlight/.test(C.catById("torch").keywords));
 ok("unknown category falls back", C.catById("nope").id === "other");
 ok("flicker symptom phrases", C.symById("flicker").phrases[0].includes("flickering"));
@@ -205,6 +205,43 @@ ok("rank easiest first", /Phone Screen/.test(C.rankGuides(guides, {symptom:"flic
 ok("rank quickest first", /Phone Screen/.test(C.rankGuides(guides, {symptom:"flicker"}, "quickest")[0].guide.title));
 ok("rank empty safe", C.rankGuides([], {}).length === 0 && C.rankGuides(null).length === 0);
 ok("dedupeQueries", C.dedupeQueries([{url:"https://a.com/x?q=1"},{url:"https://a.com/x?q=2"},{url:"https://a.com/x?q=1"}]).length === 2);
+
+
+/* 26 Dec rotation: symptom library depth + Pidgin + detail chips */
+ok("4 symptom groups cover all 16", C.symptomsByGroup().length === 4 &&
+  C.symptomsByGroup().reduce((n,g)=>n+g.symptoms.length,0) === 16);
+ok("every symptom has pidgin + icon + details", C.SYMPTOMS.every(s =>
+  s.pidgin && s.icon && s.details.length >= 2 &&
+  s.details.every(d => d.label && d.pidgin && d.query)));
+ok("symptom ids unique", new Set(C.SYMPTOMS.map(s=>s.id)).size === 16);
+ok("detail queries unique per symptom", C.SYMPTOMS.every(s =>
+  new Set(s.details.map(d=>d.query)).size === s.details.length));
+ok("pidgin label switch", C.symptomLabel(C.symById("dead"), "pidgin") === "E no dey on" &&
+  C.symptomLabel(C.symById("dead"), "en") === "Won't turn on" &&
+  C.symptomLabel(null, "pidgin") === "");
+ok("new symptoms present", ["weak","overheating","smell","display","sound","stuck"]
+  .every(id => C.symById(id)));
+ok("detailTerms validates + dedupes + caps",
+  C.detailTerms("flicker", ["flickers when shaken loose connection",
+    "flickers when shaken loose connection", "bogus term",
+    "works when tapped loose contact"]).length === 2);
+ok("detailTerms wrong symptom rejected",
+  C.detailTerms("dead", ["flickers when shaken loose connection"]).length === 0);
+const detQ = C.buildQueries({ device: "LED torch", category: "torch", symptom: "flicker",
+  details: "", detailTerms: ["flickers when shaken loose connection"] });
+ok("detail term sharpens main search", /flickers when shaken/.test(detQ[0].query));
+const smellQ = C.buildQueries({ device: "", category: "fan", symptom: "smell", details: "" });
+ok("smell symptom searches burning", /burning smell/.test(smellQ[0].query));
+const pack2 = C.decodePack(C.encodePack({ device: "fan", category: "fan", symptom: "noise",
+  details: "", detailTerms: ["rattling noise inside", "bogus"] }));
+ok("pack carries valid detail terms only",
+  pack2.detailTerms.length === 1 && pack2.detailTerms[0] === "rattling noise inside");
+const rankedDet = C.rankGuides([
+  { title: "Flashlight repair", url: "https://www.ifixit.com/Guide/x/1" },
+  { title: "Fix flickers when shaken loose connection in torch", url: "https://www.ifixit.com/Guide/y/2" }
+], { device: "torch", category: "torch", symptom: "flicker",
+     detailTerms: ["flickers when shaken loose connection"] });
+ok("detail term boosts guide ranking", /flickers when shaken/.test(rankedDet[0].guide.title));
 
 console.log("\n" + pass + "/" + (pass + fail) + " unit tests passed");
 process.exit(fail ? 1 : 0);

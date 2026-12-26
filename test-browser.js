@@ -54,7 +54,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   ok("app live", await page.evaluate(() => !!window.__fixam));
   ok("10 category chips", await page.$$eval("[data-cat]", els => els.length) === 10);
-  ok("10 symptom chips", await page.$$eval("[data-sym]", els => els.length) === 10);
+  ok("16 symptom chips", await page.$$eval("[data-sym]", els => els.length) === 16);
   ok("hub footer link", await page.$eval("footer .hub", a => a.href.includes("bangees-hub")));
   ok("instant-first banner, no download", await page.$eval("body", el =>
     /Guides are instant/.test(el.textContent) && /no download/.test(el.textContent)));
@@ -70,6 +70,44 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok("deep identify optional labelled 154", await page.evaluate(() =>
     /Deep identify/.test(document.body.textContent)));
   await page.screenshot({ path: path.join(__dirname, "test-screenshot-home.png") });
+
+
+  /* 26 Dec rotation: Pidgin toggle + detail chips */
+  ok("symptom groups rendered", await page.$$eval(".sym-group", els => els.length) === 4);
+  ok("pidgin sublabels visible in EN mode", await page.$eval("#symGrid", el =>
+    /E no dey on/.test(el.textContent)));
+  await page.evaluate(() => document.querySelector('[data-lang="pidgin"]').click());
+  await sleep(250);
+  ok("pidgin mode swaps main labels + hint + persists", await page.evaluate(() =>
+    /E no gree open/.test(document.getElementById("symGrid").textContent) &&
+    !document.getElementById("langHint").hidden &&
+    localStorage.getItem("fixam-lang") === "pidgin"));
+  await page.evaluate(() => document.querySelector('[data-sym="wontopen"]').click());
+  await sleep(700);
+  ok("pidgin symptom tap still opens guides instantly", await page.evaluate(() =>
+    !document.getElementById("results").hidden &&
+    document.querySelectorAll("#queryList .query").length >= 9));
+  ok("detail chips appear for chosen symptom", await page.evaluate(() =>
+    !document.getElementById("symDetails").hidden &&
+    document.querySelectorAll("[data-detail]").length === 4 &&
+    /Screw don comot/.test(document.getElementById("symDetails").textContent)));
+  await page.evaluate(() => document.querySelector("[data-detail]").click());
+  await sleep(400);
+  ok("detail chip sharpens search + pressed state", await page.evaluate(() =>
+    document.querySelector("[data-detail]").getAttribute("aria-pressed") === "true" &&
+    [...document.querySelectorAll("#queryList .query")].some(a =>
+      decodeURIComponent(a.href).includes("screws removed")) &&
+    /1 detail added/.test(document.getElementById("resultSub").textContent)));
+  await page.evaluate(() => document.querySelector('[data-lang="en"]').click());
+  await sleep(250);
+  ok("back to English labels", await page.evaluate(() =>
+    /Won't open/.test(document.getElementById("symGrid").textContent) &&
+    document.getElementById("langHint").hidden));
+  await page.evaluate(() => {
+    document.getElementById("symGrid").scrollIntoView({ block: "start" });
+  });
+  await sleep(350);
+  await page.screenshot({ path: path.join(__dirname, "test-screenshot-symptoms.png") });
 
   /* Smart ID mock set before upload: auto-run must fire on photo,
      in background, with no tap and no consent wall. */

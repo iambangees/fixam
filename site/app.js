@@ -12,7 +12,11 @@
   /* Null-safe binding: a stale cached page missing new elements must
      never kill the whole app (v2 HTML + v3 JS did exactly that). */
   function on(id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); }
-  var state = { category: "torch", symptom: "", photo: null, rotation: 0,
+  var state = { category: "torch", symptom: "", detailTerms: [],
+                lang: (function () { try {
+                  return localStorage.getItem("fixam-lang") === "pidgin" ? "pidgin" : "en";
+                } catch (e) { return "en"; } })(),
+                photo: null, rotation: 0,
                 squareCrop: false, lastInput: null, reverseLog: false,
                 photos: [], photoIndex: 0, vision: null, visionAttrs: [],
                 selectedAttrs: [], colours: [], ocrModel: "",
@@ -50,10 +54,16 @@
         '" data-cat="' + c.id + '" role="radio" aria-checked="' + (state.category === c.id) + '">' +
         I.icon(c.icon, 16) + esc(c.label) + "</button>";
     }).join("");
-    $("symGrid").innerHTML = C.SYMPTOMS.map(function (s) {
-      return '<button class="pick' + (state.symptom === s.id ? " sel" : "") +
-        '" data-sym="' + s.id + '" role="radio" aria-checked="' + (state.symptom === s.id) + '">' +
-        esc(s.label) + "</button>";
+    $("symGrid").innerHTML = C.symptomsByGroup().map(function (g) {
+      return '<p class="sym-group">' + esc(state.lang === "pidgin" ? g.pidgin : g.label) +
+        '</p><div class="chip-grid">' + g.symptoms.map(function (s) {
+          var main = C.symptomLabel(s, state.lang);
+          var sub = state.lang === "pidgin" ? s.label : s.pidgin;
+          return '<button class="pick sym-pick' + (state.symptom === s.id ? " sel" : "") +
+            '" data-sym="' + s.id + '" role="radio" aria-checked="' + (state.symptom === s.id) + '">' +
+            I.icon(s.icon || "wrench", 15) + "<span>" + esc(main) +
+            '<small>' + esc(sub) + "</small></span></button>";
+        }).join("") + "</div>";
     }).join("");
     document.querySelectorAll("[data-cat]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -64,6 +74,7 @@
     });
     document.querySelectorAll("[data-sym]").forEach(function (b) {
       b.addEventListener("click", function () {
+        if (state.symptom !== b.dataset.sym) state.detailTerms = [];
         state.symptom = b.dataset.sym;
         renderPickers();
         /* One tap = guides instantly, from ANY state (symptom-first
@@ -71,7 +82,53 @@
         findGuides(currentInput());
       });
     });
+    renderSymDetails();
+    syncLangToggle();
   }
+  /* Detail chips for the chosen symptom: tap all that fit, guides
+     re-rank instantly. Optional — the first tap already worked. */
+  function renderSymDetails() {
+    var box = $("symDetails"); if (!box) return;
+    var sym = C.symById(state.symptom);
+    if (!sym || !sym.details || !sym.details.length) { box.hidden = true; box.innerHTML = ""; return; }
+    box.hidden = false;
+    box.innerHTML = '<p class="field-label">' + I.icon("target", 15) + " " +
+      (state.lang === "pidgin"
+        ? "Add small detail — tap all wey fit (no be by force)"
+        : "Add details — tap all that fit (optional, sharpens the search)") +
+      '</p><div class="chips">' + sym.details.map(function (d) {
+        var on2 = state.detailTerms.indexOf(d.query) >= 0;
+        return '<button class="chip detail-chip" data-detail="' + esc(d.query) +
+          '" aria-pressed="' + on2 + '">' + (on2 ? I.icon("check", 13) + " " : "") +
+          esc(state.lang === "pidgin" ? d.pidgin : d.label) + "</button>";
+      }).join("") + "</div>";
+    box.querySelectorAll("[data-detail]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var q = b.dataset.detail, i = state.detailTerms.indexOf(q);
+        if (i >= 0) state.detailTerms.splice(i, 1); else state.detailTerms.push(q);
+        state.detailTerms = C.detailTerms(state.symptom, state.detailTerms);
+        renderSymDetails();
+        /* Re-rank locally: detail terms change ranking + searches,
+           not the iFixit device query — no refetch needed. */
+        findGuides(currentInput(), { noScroll: true, skipFetch: true });
+      });
+    });
+  }
+  function syncLangToggle() {
+    document.querySelectorAll("[data-lang]").forEach(function (b) {
+      var active = b.dataset.lang === state.lang;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", String(active));
+    });
+    var hint = $("langHint"); if (hint) hint.hidden = state.lang !== "pidgin";
+  }
+  document.querySelectorAll("[data-lang]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      state.lang = b.dataset.lang;
+      try { localStorage.setItem("fixam-lang", state.lang); } catch (e) {}
+      renderPickers();
+    });
+  });
 
   /* ---------- photo ---------- */
   function drawPhoto() {
@@ -548,6 +605,7 @@
     var top = state.vision && state.vision[0];
     return { device: $("deviceInput").value, category: state.category,
              symptom: state.symptom, details: $("detailsInput").value,
+             detailTerms: state.detailTerms.slice(),
              visionLabel: top ? top.label : "",
              visionDevice: top ? top.device : "",
              attributes: state.selectedAttrs.slice(),
@@ -657,12 +715,15 @@
     state.lastInput = input;
     var dev = C.devicePhrase(input), sym = C.symById(input.symptom);
     $("resultTitle").textContent = "Fixing: " + dev;
-    $("resultSub").textContent = (sym ? sym.label + " · " : "") +
+    $("resultSub").textContent = (sym ? C.symptomLabel(sym, state.lang) + " · " : "") +
+      (input.detailTerms && input.detailTerms.length
+        ? input.detailTerms.length + " detail" + (input.detailTerms.length > 1 ? "s" : "") + " added · " : "") +
       C.catById(input.category).label + " · guides by real people, linked not copied";
     renderSafety($("safetyBox"), input.category);
     renderQueries(input);
     $("results").hidden = false;
     if (!opts.skipFetch) fetchIFixit(input);
+    else { guideState.input = input; renderGuides(); }
     renderCompanion();
     if (!opts.noScroll) $("results").scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -680,6 +741,7 @@
     $("deviceInput").value = C.DEMO.device;
     $("detailsInput").value = C.DEMO.details;
     state.category = C.DEMO.category; state.symptom = C.DEMO.symptom;
+    state.detailTerms = ["flickers when shaken loose connection"];
     state.manualCategory = true; state.manualDevice = true;
     renderPickers(); showTab("find");
     findGuides(currentInput());
@@ -724,6 +786,7 @@
         $("deviceInput").value = h.device || "";
         $("detailsInput").value = h.details || "";
         state.category = h.category; state.symptom = h.symptom || "";
+        state.detailTerms = C.detailTerms(state.symptom, h.detailTerms);
         renderPickers(); showTab("find"); findGuides(currentInput());
       });
     });
@@ -739,7 +802,8 @@
     var input = state.lastInput || currentInput();
     var hist = loadHistory();
     hist.unshift({ device: input.device, category: input.category,
-                   symptom: input.symptom, details: input.details, when: Date.now() });
+                   symptom: input.symptom, details: input.details,
+                   detailTerms: input.detailTerms || [], when: Date.now() });
     localStorage.setItem("fixam-history", JSON.stringify(hist.slice(0, 30)));
     renderHistory(); toast("Saved. Find it in History, companion checklists ready.");
   });
@@ -881,6 +945,7 @@
       $("deviceInput").value = pack.device;
       $("detailsInput").value = pack.details;
       state.category = pack.category; state.symptom = pack.symptom;
+      state.detailTerms = pack.detailTerms || [];
       renderPickers();
       findGuides(currentInput(), { noScroll: true });
       toast("Opened a shared FixAm search pack.");

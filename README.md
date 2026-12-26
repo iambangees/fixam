@@ -33,7 +33,9 @@ Live: https://iambangees.github.io/fixam/
   web image index; Lens/Bing/Yandex provide the true matching
 - Photo capture/upload with rotate + square crop, multi-angle (max 4)
 - Label OCR (Tesseract.js, lazy-loaded) → model/brand chips, editable
-- 10 categories × 10 symptoms + free text → ranked guide searches
+- 10 categories × 16 grouped symptoms (English / Pidgin labels,
+  tap-to-add detail chips that sharpen the search) + free text →
+  ranked guide searches
   (YouTube fix/teardown/open-casing angles, iFixit, Google, DuckDuckGo,
   ManualsLib, manufacturer support, Jumia + AliExpress parts)
 - Live iFixit API results (keyless). If the live fetch fails, the app

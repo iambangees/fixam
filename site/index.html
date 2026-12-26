@@ -12,7 +12,7 @@
 <meta property="og:title" content="FixAm — find the guide, fix it yourself">
 <meta property="og:description" content="Photo + symptom in, real repair guides out. iFixit, YouTube teardowns, manuals, parts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <div class="bg" aria-hidden="true"><div class="glow g1"></div><div class="glow g2"></div></div>
@@ -110,8 +110,17 @@
     </label>
     <p class="field-label">Category</p>
     <div id="catGrid" class="chip-grid" role="radiogroup" aria-label="Category"></div>
-    <p class="field-label">Symptom</p>
-    <div id="symGrid" class="chip-grid" role="radiogroup" aria-label="Symptom"></div>
+    <div class="sym-head">
+      <p class="field-label">Symptom <span class="opt">16 symptoms — one tap opens guides</span></p>
+      <div class="lang-toggle" role="group" aria-label="Symptom language">
+        <span data-icon="chat" data-size="15"></span>
+        <button class="lang-btn active" data-lang="en" aria-pressed="true">English</button>
+        <button class="lang-btn" data-lang="pidgin" aria-pressed="false">Pidgin</button>
+      </div>
+    </div>
+    <div id="symGrid" role="radiogroup" aria-label="Symptom"></div>
+    <div id="symDetails" hidden></div>
+    <p class="hint" id="langHint" hidden>Pidgin labels, English searches — the guides themselves are in English, so FixAm translates your tap into the search words creators use.</p>
     <label class="field"><span>Anything else? <span class="opt">free text sharpens the search</span></span>
       <input id="detailsInput" type="text" placeholder="e.g. shaking after I removed two screws, shell won't open" autocomplete="off">
     </label>
@@ -204,9 +213,9 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=5"></script>
-<script src="icons.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="core.js?v=6"></script>
+<script src="icons.js?v=6"></script>
+<script src="app.js?v=6"></script>
 <script>
 /* Self-heal watchdog: if the app didn't boot (stale/mismatched cache),
    offer one tap to clear caches + service worker and reload fresh. */
