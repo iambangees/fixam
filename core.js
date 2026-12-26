@@ -41,17 +41,108 @@
       tools: ["Screwdriver set", "Plastic pry tool", "Tweezers", "Small container for screws"] }
   ];
 
+  /* Symptom library (26 Dec rotation): 16 symptoms in 4 groups, each
+     with a Pidgin label and tap-to-add detail chips. Labels can be
+     Pidgin; search phrases stay English because the guides are —
+     the UI says so plainly. Detail chips are search terms the user
+     confirms by tapping, never assumptions FixAm makes. */
+  var SYMPTOM_GROUPS = [
+    { id: "power", label: "Power & battery", pidgin: "Power matter" },
+    { id: "behaviour", label: "What it's doing", pidgin: "Wetin e dey do" },
+    { id: "body", label: "Body & opening", pidgin: "Body / to open am" },
+    { id: "learn", label: "Learn", pidgin: "Make I sabi am" }
+  ];
+  function det(label, pidgin, query) { return { label: label, pidgin: pidgin, query: query }; }
   var SYMPTOMS = [
-    { id: "dead", label: "Won't turn on", phrases: ["not turning on", "won't power on fix"] },
-    { id: "flicker", label: "Flickering / shaking", phrases: ["flickering fix", "loose connection flickering"] },
-    { id: "wontopen", label: "Won't open / disassemble", phrases: ["how to open disassembly", "teardown open casing"] },
-    { id: "broken", label: "Broken part", phrases: ["broken part replacement", "repair broken"] },
-    { id: "battery", label: "Battery problem", phrases: ["battery replacement", "battery not lasting fix"] },
-    { id: "charging", label: "Not charging", phrases: ["not charging fix", "charging port repair"] },
-    { id: "noise", label: "Strange noise", phrases: ["making noise fix", "rattling noise repair"] },
-    { id: "water", label: "Water damage", phrases: ["water damage repair", "dropped in water fix"] },
-    { id: "button", label: "Button / switch faulty", phrases: ["button not working fix", "switch repair"] },
-    { id: "learn", label: "Just want to learn how it works", phrases: ["teardown how it works", "inside explained"] }
+    { id: "dead", group: "power", icon: "power", label: "Won't turn on", pidgin: "E no dey on",
+      phrases: ["not turning on", "won't power on fix"],
+      details: [det("No light at all", "No light at all", "no power no light"),
+        det("Worked yesterday, dead today", "E work yesterday", "suddenly stopped working"),
+        det("Only works plugged in", "Na only plug e dey work", "only works when plugged in"),
+        det("Dead after charging", "E die after charging", "dead after charging")] },
+    { id: "charging", group: "power", icon: "bolt", label: "Not charging", pidgin: "E no dey charge",
+      phrases: ["not charging fix", "charging port repair"],
+      details: [det("Cable must bend to charge", "Cable must bend first", "charging port loose"),
+        det("Charges very slowly", "E dey charge slow-slow", "charging very slow"),
+        det("Charging light not showing", "Charging light no show", "charging indicator not working"),
+        det("Port looks damaged", "Port don spoil", "charging port damaged")] },
+    { id: "battery", group: "power", icon: "battery", label: "Battery problem", pidgin: "Battery wahala",
+      phrases: ["battery replacement", "battery not lasting fix"],
+      details: [det("Battery drains fast", "Battery dey finish quick", "battery draining fast"),
+        det("Battery swollen", "Battery don swell", "swollen battery"),
+        det("Battery contacts corroded", "Battery side don rust", "corroded battery contacts"),
+        det("Wrong / old batteries inside", "Old battery dey inside", "battery replacement size")] },
+    { id: "weak", group: "power", icon: "gauge", label: "Weak / dim / slow", pidgin: "E no strong again",
+      phrases: ["weak output fix", "dim light low power repair"],
+      details: [det("Light is dim", "Light no bright", "dim light"),
+        det("Motor turns slowly", "Motor dey turn slow", "motor running slow"),
+        det("Weak after some minutes", "E weak after small time", "loses power after minutes"),
+        det("Needs new batteries?", "Battery don weak?", "weak battery symptoms")] },
+    { id: "overheating", group: "power", icon: "thermo", label: "Overheating", pidgin: "E dey hot well-well",
+      phrases: ["overheating fix", "getting hot repair"],
+      details: [det("Too hot to hold", "E hot, hand no fit hold", "overheating hot to touch"),
+        det("Cuts off when hot", "E dey off when e hot", "thermal shutdown overheating"),
+        det("Hot while charging", "E dey hot for charging", "hot while charging")] },
+    { id: "flicker", group: "behaviour", icon: "sparkle", label: "Flickering / shaking", pidgin: "E dey blink / shake",
+      phrases: ["flickering fix", "loose connection flickering"],
+      details: [det("Flickers when shaken", "E blink when I shake am", "flickers when shaken loose connection"),
+        det("Works when I tap it", "E work when I knock am", "works when tapped loose contact"),
+        det("Light shakes / vibrates", "E dey vibrate", "vibrating shaking fix"),
+        det("On and off by itself", "E dey on-off by imself", "turns on and off by itself")] },
+    { id: "noise", group: "behaviour", icon: "volume", label: "Strange noise", pidgin: "E dey make noise",
+      phrases: ["making noise fix", "rattling noise repair"],
+      details: [det("Rattling inside", "Something dey rattle inside", "rattling noise inside"),
+        det("Grinding / scraping", "E dey grind", "grinding noise"),
+        det("Buzzing / humming", "E dey buzz", "buzzing humming noise"),
+        det("Clicking but not starting", "E dey click, e no start", "clicking not starting")] },
+    { id: "sound", group: "behaviour", icon: "mute", label: "No sound / bad sound", pidgin: "Sound no come out",
+      phrases: ["no sound fix", "speaker not working repair"],
+      details: [det("One side silent", "One side no dey talk", "one side no sound"),
+        det("Sound crackles", "Sound dey crack", "crackling sound"),
+        det("Very low volume", "Volume too low", "low volume speaker")] },
+    { id: "display", group: "behaviour", icon: "display", label: "Screen / display problem", pidgin: "Screen no show",
+      phrases: ["screen not working fix", "display repair"],
+      details: [det("Cracked screen", "Screen don crack", "cracked screen replacement"),
+        det("Blank but device on", "Screen blank, device on", "blank screen device on"),
+        det("Lines / spots on screen", "Line dey for screen", "lines on screen"),
+        det("Touch not responding", "Touch no dey answer", "touchscreen not responding")] },
+    { id: "button", group: "behaviour", icon: "target", label: "Button / switch faulty", pidgin: "Button no dey work",
+      phrases: ["button not working fix", "switch repair"],
+      details: [det("Button stuck in", "Button don sink", "button stuck"),
+        det("Must press hard", "I must press am strong", "button hard to press"),
+        det("Switch loose / wobbly", "Switch dey shake", "loose switch"),
+        det("Some buttons dead", "Some button don die", "some buttons not working")] },
+    { id: "smell", group: "behaviour", icon: "wind", label: "Burning smell / smoke", pidgin: "E dey smell burn",
+      phrases: ["burning smell fix", "smoke repair stop using"],
+      details: [det("Smells like burning plastic", "E smell like burn plastic", "burning plastic smell"),
+        det("Saw smoke", "I see smoke", "smoke coming out"),
+        det("Sparks seen", "Spark come out", "sparking fix")] },
+    { id: "wontopen", group: "body", icon: "layers", label: "Won't open / disassemble", pidgin: "E no gree open",
+      phrases: ["how to open disassembly", "teardown open casing"],
+      details: [det("Screws out, still shut", "Screw don comot, e still lock", "screws removed casing won't open"),
+        det("No screws visible", "I no see any screw", "no visible screws hidden clips"),
+        det("Seam won't budge", "Body no gree separate", "casing seam won't separate clips"),
+        det("Afraid of breaking clips", "I no wan break the clip", "open without breaking clips")] },
+    { id: "broken", group: "body", icon: "crack", label: "Broken part", pidgin: "Something don break",
+      phrases: ["broken part replacement", "repair broken"],
+      details: [det("Cracked casing", "Body don crack", "cracked casing repair"),
+        det("Snapped / snapped off", "E don cut comot", "snapped part repair"),
+        det("Missing a part", "One part don loss", "missing part replacement"),
+        det("Cable cut / frayed", "Wire don cut", "frayed cable repair")] },
+    { id: "stuck", group: "body", icon: "lock", label: "Jammed / stuck part", pidgin: "E don jam",
+      phrases: ["jammed stuck fix", "stuck part repair"],
+      details: [det("Won't turn / rotate", "E no dey turn", "won't rotate stuck"),
+        det("Cap / cover stuck", "Cover don lock", "stuck cap cover"),
+        det("Tray / door won't open", "Door no gree open", "door tray stuck")] },
+    { id: "water", group: "body", icon: "drop", label: "Water damage", pidgin: "Water enter am",
+      phrases: ["water damage repair", "dropped in water fix"],
+      details: [det("Dropped in water", "E fall for water", "dropped in water"),
+        det("Rain soaked it", "Rain beat am", "rain water damage"),
+        det("Rust / corrosion inside", "Rust dey inside", "corrosion rust repair")] },
+    { id: "learn", group: "learn", icon: "book", label: "Just want to learn how it works", pidgin: "I wan sabi how e work",
+      phrases: ["teardown how it works", "inside explained"],
+      details: [det("See inside safely", "Make I see inside", "teardown inside tour"),
+        det("Name the parts", "Wetin be the parts", "parts explained diagram")] }
   ];
 
   var SAFETY = {
@@ -71,6 +162,31 @@
   function symById(id) {
     for (var i = 0; i < SYMPTOMS.length; i++) if (SYMPTOMS[i].id === id) return SYMPTOMS[i];
     return null;
+  }
+  function symptomLabel(sym, lang) {
+    if (!sym) return "";
+    return lang === "pidgin" && sym.pidgin ? sym.pidgin : sym.label;
+  }
+  function symptomsByGroup() {
+    return SYMPTOM_GROUPS.map(function (g) {
+      return { id: g.id, label: g.label, pidgin: g.pidgin,
+               symptoms: SYMPTOMS.filter(function (s) { return s.group === g.id; }) };
+    }).filter(function (g) { return g.symptoms.length; });
+  }
+  /* Tapped detail chips -> clean, deduped search terms (max 4, so a
+     search never turns into soup). Only terms from the chosen
+     symptom's own detail list are accepted. */
+  function detailTerms(symptomId, queries) {
+    var sym = symById(symptomId);
+    if (!sym || !queries) return [];
+    var allowed = {};
+    (sym.details || []).forEach(function (d) { allowed[d.query] = 1; });
+    var seen = {}, out = [];
+    queries.forEach(function (q) {
+      q = clean(q);
+      if (q && allowed[q] && !seen[q] && out.length < 4) { seen[q] = 1; out.push(q); }
+    });
+    return out;
   }
 
   function clean(s) { return String(s || "").replace(/\s+/g, " ").trim(); }
@@ -94,7 +210,8 @@
     if (!clean(input.device) && input.visionDevice) dev = clean(input.visionDevice);
     var attrText = (input.attributes || []).slice(0, 2).join(" ");
     var sym = symById(input.symptom);
-    var extra = clean(input.details);
+    var tapped = detailTerms(input.symptom, input.detailTerms);
+    var extra = clean([clean(input.details)].concat(tapped).join(" "));
     var symPhrase = sym ? sym.phrases[0] : "";
     var main = clean(dev + " " + symPhrase + (extra ? " " + extra : ""));
     var out = [];
@@ -172,6 +289,12 @@
     noise: ["noise","rattling","fan","bearing"],
     water: ["water","liquid","corrosion","drying"],
     button: ["button","switch","keypad"],
+    weak: ["dim","weak","low power","brightness"],
+    overheating: ["overheating","hot","thermal","cooling"],
+    smell: ["burning","smoke","burnt","spark"],
+    display: ["screen","display","lcd","touchscreen"],
+    sound: ["speaker","no sound","audio","volume"],
+    stuck: ["stuck","jammed","seized"],
     learn: ["teardown","how it works","inside","assembly"]
   };
   var DIFF_RANK = { "very easy":0, "easy":1, "moderate":2, "difficult":3, "very difficult":4 };
@@ -179,7 +302,8 @@
   function rankGuides(results, input, sort) {
     input = input || {};
     var seenUrl={}, seenTitle={}, out=[];
-    var terms = (SYMPTOM_TERMS[input.symptom]||[]).slice();
+    var terms = (SYMPTOM_TERMS[input.symptom]||[]).slice()
+      .concat(detailTerms(input.symptom, input.detailTerms));
     var devTokens = devicePhrase(input).toLowerCase().split(/[^a-z0-9]+/)
       .filter(function(t){ return t.length>2 && ["the","and","for"].indexOf(t)<0; });
     (results||[]).forEach(function(g, idx){
@@ -286,7 +410,8 @@
   };
 
   function encodePack(input) {
-    var p = { d: clean(input.device), c: input.category, s: input.symptom, x: clean(input.details) };
+    var p = { d: clean(input.device), c: input.category, s: input.symptom, x: clean(input.details),
+              t: detailTerms(input.symptom, input.detailTerms) };
     return btoa(unescape(encodeURIComponent(JSON.stringify(p))))
       .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
@@ -294,7 +419,8 @@
     try {
       var b64 = String(str).replace(/-/g, "+").replace(/_/g, "/");
       var p = JSON.parse(decodeURIComponent(escape(atob(b64))));
-      return { device: p.d || "", category: p.c || "other", symptom: p.s || "", details: p.x || "" };
+      return { device: p.d || "", category: p.c || "other", symptom: p.s || "", details: p.x || "",
+               detailTerms: detailTerms(p.s || "", p.t) };
     } catch (e) { return null; }
   }
 
@@ -657,9 +783,12 @@
   }
 
   return {
-    CATEGORIES: CATEGORIES, SYMPTOMS: SYMPTOMS, SAFETY: SAFETY,
+    CATEGORIES: CATEGORIES, SYMPTOMS: SYMPTOMS, SYMPTOM_GROUPS: SYMPTOM_GROUPS,
+    SAFETY: SAFETY,
     HIDDEN_FASTENERS: HIDDEN_FASTENERS, DEMO: DEMO,
-    catById: catById, symById: symById, devicePhrase: devicePhrase,
+    catById: catById, symById: symById, symptomLabel: symptomLabel,
+    symptomsByGroup: symptomsByGroup, detailTerms: detailTerms,
+    devicePhrase: devicePhrase,
     buildQueries: buildQueries, ifixitQuery: ifixitQuery,
     rankGuides: rankGuides, dedupeQueries: dedupeQueries, SYMPTOM_TERMS: SYMPTOM_TERMS,
     ocrCandidates: ocrCandidates, safetyFor: safetyFor, toolsFor: toolsFor,
